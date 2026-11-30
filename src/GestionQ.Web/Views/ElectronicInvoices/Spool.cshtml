@@ -12,6 +12,24 @@
             <div class="arca-badge">ARCA / AFIP v4.0</div>
             <h1>Módulo de Facturación Electrónica</h1>
             <p style="margin-bottom: 15px;">Emita, gestione y consulte comprobantes electrónicos fiscales de forma desacoplada y flexible.</p>
+            <form asp-action="ExportLibroIvaVentas" method="get" class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <select name="month" class="form-select form-select-sm" style="width: auto; background: rgba(255,255,255,0.95); color: #0f172a; font-weight: 600;">
+                    @for (int m = 1; m <= 12; m++)
+                    {
+                        var mName = new DateTime(2000, m, 1).ToString("MMMM", new System.Globalization.CultureInfo("es-AR"));
+                        <option value="@m" selected="@(m == DateTime.Now.Month)">@char.ToUpper(mName[0])@mName.Substring(1)</option>
+                    }
+                </select>
+                <select name="year" class="form-select form-select-sm" style="width: auto; background: rgba(255,255,255,0.95); color: #0f172a; font-weight: 600;">
+                    @for (int y = DateTime.Now.Year; y >= DateTime.Now.Year - 3; y--)
+                    {
+                        <option value="@y" selected="@(y == DateTime.Now.Year)">@y</option>
+                    }
+                </select>
+                <button type="submit" class="btn btn-sm btn-light fw-bold shadow-sm">
+                    <i class="bi bi-file-earmark-zip-fill text-primary me-1"></i> Exportar Libro IVA Ventas (RG 3685 + Excel)
+                </button>
+            </form>
         </div>
         <div class="arca-header-graphic">
             <i class="bi bi-shield-check"></i>

@@ -621,7 +621,7 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 					openingDate = offlineCashRegister.OpeningDate;
 				}
 			}
-			new SalesHistoryForm(_cashRegisterId, _posNumber, openingDate).ShowDialog(this);
+			new SalesHistoryForm(_cashRegisterId, _posNumber, openingDate, ReprintSaleFromHistory).ShowDialog(this);
 		};
 		flowLayoutPanel.Controls.Add(btnSync);
 		flowLayoutPanel.Controls.Add(btnSettings);
@@ -2461,6 +2461,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 												QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
 											};
 											caeTextoAdicional = $"\nCAE: {cae}\nVto CAE: {caeExp}\n[Comprobante Autorizado ARCA]";
+											SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
 										}
 										else
 										{
@@ -2829,6 +2830,113 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		}
 		int spaces = Math.Max(1, width - left.Length - right.Length);
 		return left + new string(' ', spaces) + right;
+	}
+
+	private static string GetFiscalTicketCachePath(Guid saleGlobalId)
+	{
+		string dir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FiscalTickets");
+		if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+		return System.IO.Path.Combine(dir, $"{saleGlobalId}.json");
+	}
+
+	private static void SaveLocalFiscalTicketInfo(Guid saleGlobalId, FiscalTicketInfo info)
+	{
+		try
+		{
+			string path = GetFiscalTicketCachePath(saleGlobalId);
+			string json = System.Text.Json.JsonSerializer.Serialize(info);
+			System.IO.File.WriteAllText(path, json);
+		}
+		catch { }
+	}
+
+	private static FiscalTicketInfo? LoadLocalFiscalTicketInfo(Guid saleGlobalId)
+	{
+		try
+		{
+			string path = GetFiscalTicketCachePath(saleGlobalId);
+			if (!System.IO.File.Exists(path)) return null;
+			string json = System.IO.File.ReadAllText(path);
+			return System.Text.Json.JsonSerializer.Deserialize<FiscalTicketInfo>(json);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	public async Task ReprintSaleFromHistory(int localSaleId)
+	{
+		try
+		{
+			Sale? sale;
+			string configuredPrinter = "";
+			using (LocalDbContext db = new LocalDbContext())
+			{
+				sale = db.Sales
+					.Include(s => s.Items)
+					.Include(s => s.Payments)
+					.FirstOrDefault(s => s.Id == localSaleId);
+				var pSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "TicketPrinter");
+				if (pSetting != null) configuredPrinter = pSetting.Value;
+			}
+
+			if (sale == null)
+			{
+				MessageBox.Show("No se encontró la venta seleccionada.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+
+			FiscalTicketInfo? fiscalInfo = LoadLocalFiscalTicketInfo(sale.GlobalId);
+
+			// Si era factura ARCA pero se autorizó después (ej. por worker tras volver internet), intentar recuperar datos del servidor
+			if (fiscalInfo == null && sale.RequestElectronicInvoice)
+			{
+				try
+				{
+					using var httpClient = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+					var res = await httpClient.PostAsync(AppConfig.ServerUrl + "/api/invoice/quick/" + sale.GlobalId, null);
+					if (res.IsSuccessStatusCode)
+					{
+						var jsonStr = await res.Content.ReadAsStringAsync();
+						using var doc = System.Text.Json.JsonDocument.Parse(jsonStr);
+						var root = doc.RootElement;
+						if (root.TryGetProperty("success", out var okProp) && okProp.GetBoolean())
+						{
+							fiscalInfo = new FiscalTicketInfo
+							{
+								CAE = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "",
+								CAEExpiration = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "",
+								VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
+								InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
+								InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
+								CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
+								DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
+								DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
+								NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
+								VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
+								ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
+								QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
+							};
+							SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
+						}
+					}
+				}
+				catch { }
+			}
+
+			string caeTexto = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.CAE)
+				? $"\nCAE: {fiscalInfo.CAE}\nVto CAE: {fiscalInfo.CAEExpiration}\n[Comprobante Autorizado ARCA]\n*** COPIA / REIMPRESION ***"
+				: "\n*** COPIA / REIMPRESION ***";
+
+			string ticketText = GenerateTicketText(sale, caeTexto, fiscalInfo);
+			PrintTicket(ticketText, configuredPrinter, 1, fiscalInfo?.QrUrl);
+			ShowAutoCloseMessage("Comprobante enviado a impresora.", "Reimpresión", 1200);
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("Error al reimprimir: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
 	}
 
 	private sealed class FiscalTicketInfo

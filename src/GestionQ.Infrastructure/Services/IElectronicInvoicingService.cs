@@ -12,6 +12,18 @@ namespace GestionQ.Infrastructure.Services
         Task<ElectronicInvoiceDetails?> GetInvoiceDetailsAsync(int posNumber, int invoiceTypeCode, int invoiceNumber);
         Task<ArcaCertificateStatus> GetCertificateStatusAsync(bool forceRefresh = false);
         Task<string> BuildQrUrlAsync(GestionQ.Domain.Entities.ElectronicInvoice invoice);
+        Task<ArcaTaxpayerInfo> LookupCuitAsync(string cuit);
+    }
+
+    public class ArcaTaxpayerInfo
+    {
+        public bool Success { get; set; }
+        public string? ErrorMessage { get; set; }
+        public string Cuit { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        public string Address { get; set; } = string.Empty;
+        public string Locality { get; set; } = string.Empty;
+        public string TaxCondition { get; set; } = "Consumidor Final";
     }
 
     public class ArcaCertificateStatus

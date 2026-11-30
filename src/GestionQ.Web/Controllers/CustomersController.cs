@@ -42,6 +42,37 @@ namespace GestionQ.Web.Controllers
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name");
             return View(new CustomerViewModel());
         }
+        [HttpGet]
+        public async Task<IActionResult> LookupCuit(string cuit)
+        {
+            var arcaService = HttpContext.RequestServices.GetRequiredService<GestionQ.Infrastructure.Services.IElectronicInvoicingService>();
+            var info = await arcaService.LookupCuitAsync(cuit);
+            if (!info.Success)
+            {
+                return Json(new { success = false, message = info.ErrorMessage });
+            }
+
+            int? matchedTaxConditionId = null;
+            var taxConditions = await _context.TaxConditions.Where(t => t.IsActive).ToListAsync();
+            var targetLower = info.TaxCondition.ToLowerInvariant();
+            var matched = taxConditions.FirstOrDefault(t =>
+                (targetLower.Contains("inscripto") && t.Name.ToLower().Contains("inscripto")) ||
+                (targetLower.Contains("monotribut") && t.Name.ToLower().Contains("monotribut")) ||
+                (targetLower.Contains("exento") && t.Name.ToLower().Contains("exento")) ||
+                (targetLower.Contains("consumidor") && t.Name.ToLower().Contains("consumidor")));
+            if (matched != null) matchedTaxConditionId = matched.Id;
+
+            return Json(new
+            {
+                success = true,
+                cuit = info.Cuit,
+                name = info.Name,
+                address = info.Address,
+                locality = info.Locality,
+                taxCondition = info.TaxCondition,
+                taxConditionId = matchedTaxConditionId
+            });
+        }
         [HttpPost]
         [Authorize(Policy = Permissions.Customers.Create)]
         [ValidateAntiForgeryToken]

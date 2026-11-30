@@ -9,18 +9,21 @@ namespace GestionQ.CajaPOS
     public class SalesHistoryForm : Form
     {
         private DataGridView gridSales;
+        private Button btnReprintSale;
         private Button btnCancelSale;
         private Button btnClose;
         private Label lblTotalVentas;
         private int _cashRegisterId;
         private int _posNumber;
         private DateTime _openingDate;
+        private Func<int, System.Threading.Tasks.Task>? _onReprintSale;
 
-        public SalesHistoryForm(int cashRegisterId, int posNumber, DateTime openingDate)
+        public SalesHistoryForm(int cashRegisterId, int posNumber, DateTime openingDate, Func<int, System.Threading.Tasks.Task>? onReprintSale = null)
         {
             _cashRegisterId = cashRegisterId;
             _posNumber = posNumber;
             _openingDate = openingDate;
+            _onReprintSale = onReprintSale;
             InitializeUI();
             LoadSales();
         }
@@ -61,15 +64,34 @@ namespace GestionQ.CajaPOS
 
             btnCancelSale = new Button
             {
-                Text = "Anular Venta Seleccionada",
+                Text = "Anular Venta",
                 Location = new Point(10, 410),
-                Size = new Size(200, 40),
+                Size = new Size(145, 40),
                 BackColor = Color.FromArgb(239, 68, 68),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 10, FontStyle.Bold)
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
             };
             btnCancelSale.Click += BtnCancelSale_Click;
+
+            btnReprintSale = new Button
+            {
+                Text = "Reimprimir Ticket / ARCA",
+                Location = new Point(165, 410),
+                Size = new Size(205, 40),
+                BackColor = Color.FromArgb(16, 185, 129),
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+            };
+            btnReprintSale.Click += async (s, e) =>
+            {
+                if (gridSales.SelectedRows.Count == 0 || _onReprintSale == null) return;
+                int saleId = (int)gridSales.SelectedRows[0].Cells["Id"].Value;
+                btnReprintSale.Enabled = false;
+                try { await _onReprintSale(saleId); }
+                finally { btnReprintSale.Enabled = true; }
+            };
 
             btnClose = new Button
             {
@@ -86,14 +108,15 @@ namespace GestionQ.CajaPOS
             lblTotalVentas = new Label
             {
                 Text = "TOTAL VENTAS: $0.00",
-                Location = new Point(350, 420),
+                Location = new Point(390, 420),
                 AutoSize = true,
-                Font = new Font("Segoe UI", 12, FontStyle.Bold),
+                Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 123, 255)
             };
 
             this.Controls.Add(gridSales);
             this.Controls.Add(btnCancelSale);
+            this.Controls.Add(btnReprintSale);
             this.Controls.Add(btnClose);
             this.Controls.Add(lblTotalVentas);
         }

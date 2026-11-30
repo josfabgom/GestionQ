@@ -1,8 +1,12 @@
 using GestionQ.Domain.Entities;
+using QRCoder;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
 using QuestPDF.Infrastructure;
-using System.IO;
+using System;
+using System.Linq;
+using System.Text;
+using System.Text.Json;
 
 namespace GestionQ.Infrastructure.Services
 {
@@ -10,8 +14,9 @@ namespace GestionQ.Infrastructure.Services
     {
         public byte[] GeneratePdf(ElectronicInvoice invoice, string companyName, string companyCuit, string companyCondition, string companyAddress)
         {
-            // Register QuestPDF community license to avoid watermark exception
             QuestPDF.Settings.License = LicenseType.Community;
+
+            byte[]? qrPngBytes = GenerateArcaQrPng(invoice, companyCuit);
 
             var document = Document.Create(container =>
             {
@@ -24,12 +29,71 @@ namespace GestionQ.Infrastructure.Services
 
                     page.Header().Element(c => ComposeHeader(c, invoice, companyName, companyCuit, companyCondition, companyAddress));
                     page.Content().Element(c => ComposeContent(c, invoice));
-                    page.Footer().Element(c => ComposeFooter(c, invoice));
+                    page.Footer().Element(c => ComposeFooter(c, invoice, qrPngBytes));
                 });
             });
 
             return document.GeneratePdf();
         }
+
+        private static byte[]? GenerateArcaQrPng(ElectronicInvoice invoice, string companyCuit)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(invoice.CAE)) return null;
+                string cleanCuit = new string((companyCuit ?? string.Empty).Where(char.IsDigit).ToArray());
+                string cleanCae = new string(invoice.CAE.Where(char.IsDigit).ToArray());
+                if (!long.TryParse(cleanCuit, out long cuitNum) || cuitNum <= 0) return null;
+                if (!long.TryParse(cleanCae, out long caeNum) || caeNum <= 0) return null;
+
+                string cleanDoc = new string((invoice.DocNumber ?? string.Empty).Where(char.IsDigit).ToArray());
+                long.TryParse(cleanDoc, out long docNum);
+
+                var payload = new
+                {
+                    ver = 1,
+                    fecha = invoice.IssueDate.ToString("yyyy-MM-dd"),
+                    cuit = cuitNum,
+                    ptoVta = invoice.PointOfSaleNumber,
+                    tipoCmp = invoice.InvoiceTypeCode,
+                    nroCmp = invoice.InvoiceNumber,
+                    importe = Math.Round(invoice.TotalAmount, 2),
+                    moneda = "PES",
+                    ctz = 1,
+                    tipoDocRec = invoice.DocTypeCode,
+                    nroDocRec = docNum,
+                    tipoCodAut = "E",
+                    codAut = caeNum
+                };
+
+                string json = JsonSerializer.Serialize(payload);
+                string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
+                string qrUrl = $"https://www.afip.gob.ar/fe/qr/?p={base64}";
+
+                using var generator = new QRCodeGenerator();
+                using var data = generator.CreateQrCode(qrUrl, QRCodeGenerator.ECCLevel.M);
+                using var pngQr = new PngByteQRCode(data);
+                return pngQr.GetGraphic(6);
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        private static string GetVoucherLetter(int code) => code switch
+        {
+            1 or 3 => "A",
+            6 or 8 => "B",
+            11 or 13 => "C",
+            _ => "X"
+        };
+
+        private static string GetVoucherHeaderTitle(int code) => code switch
+        {
+            3 or 8 or 13 => "NOTA DE CRÉDITO",
+            _ => "FACTURA"
+        };
 
         private void ComposeHeader(IContainer container, ElectronicInvoice invoice, string companyName, string companyCuit, string companyCondition, string companyAddress)
         {
@@ -37,16 +101,22 @@ namespace GestionQ.Infrastructure.Services
             {
                 row.RelativeItem().Column(column =>
                 {
-                    column.Item().Text(companyName).FontSize(20).SemiBold();
-                    column.Item().Text(companyAddress);
-                    column.Item().Text($"Condición frente al IVA: {companyCondition}");
+                    column.Item().Text(companyName).FontSize(18).SemiBold();
+                    if (!string.IsNullOrWhiteSpace(companyAddress))
+                        column.Item().Text(companyAddress);
+                    if (!string.IsNullOrWhiteSpace(companyCondition))
+                        column.Item().Text($"Condición frente al IVA: {companyCondition}");
                 });
-                
-                row.ConstantItem(100).AlignCenter().Text(invoice.InvoiceTypeDesc.Replace("Factura ", "")).FontSize(30).Bold();
-                
+
+                row.ConstantItem(85).Border(1).BorderColor(Colors.Grey.Darken1).Padding(4).Column(col =>
+                {
+                    col.Item().AlignCenter().Text(GetVoucherLetter(invoice.InvoiceTypeCode)).FontSize(26).Bold();
+                    col.Item().AlignCenter().Text($"Cod. {invoice.InvoiceTypeCode:D3}").FontSize(8).SemiBold();
+                });
+
                 row.RelativeItem().Column(column =>
                 {
-                    column.Item().Text("FACTURA").FontSize(20).SemiBold().AlignRight();
+                    column.Item().Text(GetVoucherHeaderTitle(invoice.InvoiceTypeCode)).FontSize(18).SemiBold().AlignRight();
                     column.Item().Text($"Nro: {invoice.FormattedVoucherNumber}").AlignRight();
                     column.Item().Text($"Fecha: {invoice.IssueDate:dd/MM/yyyy}").AlignRight();
                     column.Item().Text($"CUIT: {companyCuit}").AlignRight();
@@ -56,14 +126,19 @@ namespace GestionQ.Infrastructure.Services
 
         private void ComposeContent(IContainer container, ElectronicInvoice invoice)
         {
-            container.PaddingVertical(1, Unit.Centimetre).Column(column => 
+            bool isTypeA = invoice.InvoiceTypeCode == 1 || invoice.InvoiceTypeCode == 3;
+            bool isTypeB = invoice.InvoiceTypeCode == 6 || invoice.InvoiceTypeCode == 8;
+
+            container.PaddingVertical(1, Unit.Centimetre).Column(column =>
             {
                 // Customer details
                 column.Item().BorderBottom(1).BorderColor(Colors.Grey.Lighten2).PaddingBottom(5).Row(row =>
                 {
                     row.RelativeItem().Text($"Cliente: {invoice.CustomerName}").SemiBold();
-                    row.RelativeItem().Text($"Condición: {invoice.CustomerTaxCondition}");
-                    row.RelativeItem().Text($"{(invoice.DocTypeCode == 80 ? "CUIT" : "DNI")}: {invoice.DocNumber}").AlignRight();
+                    row.RelativeItem().Text($"IVA: {(string.IsNullOrWhiteSpace(invoice.CustomerTaxCondition) ? "Consumidor Final" : invoice.CustomerTaxCondition)}");
+                    string docLabel = invoice.DocTypeCode == 80 ? "CUIT" : (invoice.DocTypeCode == 96 ? "DNI" : "Doc");
+                    string docText = !string.IsNullOrWhiteSpace(invoice.DocNumber) && invoice.DocNumber != "0" ? $"{docLabel}: {invoice.DocNumber}" : "Sin Identificar";
+                    row.RelativeItem().Text(docText).AlignRight();
                 });
 
                 column.Item().PaddingTop(10).Table(table =>
@@ -78,7 +153,6 @@ namespace GestionQ.Infrastructure.Services
                         columns.ConstantColumn(80);
                     });
 
-                    // Header
                     table.Header(header =>
                     {
                         header.Cell().Text("#").SemiBold();
@@ -89,7 +163,6 @@ namespace GestionQ.Infrastructure.Services
                         header.Cell().AlignRight().Text("Subtotal").SemiBold();
                     });
 
-                    // Lines
                     if (invoice.Sale != null && invoice.Sale.Items != null)
                     {
                         int index = 1;
@@ -106,35 +179,56 @@ namespace GestionQ.Infrastructure.Services
                         }
                     }
                 });
-                
+
                 // Totals
-                column.Item().PaddingTop(20).AlignRight().Column(totals => 
+                column.Item().PaddingTop(20).AlignRight().Column(totals =>
                 {
-                    totals.Item().Text($"Subtotal Neto: $ {invoice.NetAmount:N2}");
-                    totals.Item().Text($"IVA: $ {invoice.VatAmount:N2}");
-                    totals.Item().Text($"Exento: $ {invoice.ExemptAmount:N2}");
+                    if (isTypeA)
+                    {
+                        totals.Item().Text($"Subtotal Neto: $ {invoice.NetAmount:N2}");
+                        if (invoice.ExemptAmount > 0)
+                            totals.Item().Text($"Exento: $ {invoice.ExemptAmount:N2}");
+                        totals.Item().Text($"IVA: $ {invoice.VatAmount:N2}");
+                    }
                     if (invoice.Sale?.PaymentDiscountAmount > 0)
                         totals.Item().Text($"Desc. Pago: -$ {invoice.Sale.PaymentDiscountAmount:N2}");
-                        
+
                     totals.Item().Text($"Total: $ {invoice.TotalAmount:N2}").FontSize(14).SemiBold();
                 });
+
+                // RG 5614 - Régimen de Transparencia Fiscal al Consumidor (Factura B)
+                if (isTypeB && invoice.VatAmount > 0)
+                {
+                    column.Item().PaddingTop(14).Border(1).BorderColor(Colors.Grey.Lighten1).Background(Colors.Grey.Lighten4).Padding(8).Column(tf =>
+                    {
+                        tf.Item().Text("Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)").FontSize(8.5f).SemiBold();
+                        tf.Item().Text($"IVA Contenido: $ {invoice.VatAmount:N2}").FontSize(9);
+                    });
+                }
             });
         }
 
-        private void ComposeFooter(IContainer container, ElectronicInvoice invoice)
+        private void ComposeFooter(IContainer container, ElectronicInvoice invoice, byte[]? qrPngBytes)
         {
             container.Column(column =>
             {
                 column.Item().LineHorizontal(1).LineColor(Colors.Grey.Lighten2);
-                column.Item().PaddingTop(5).Row(row =>
+                column.Item().PaddingTop(8).Row(row =>
                 {
-                    row.RelativeItem().Column(col => 
+                    if (qrPngBytes != null)
                     {
+                        row.ConstantItem(82).PaddingRight(10).Image(qrPngBytes);
+                    }
+
+                    row.RelativeItem().Column(col =>
+                    {
+                        col.Item().Text("Comprobante Autorizado por ARCA").FontSize(9).SemiBold();
                         col.Item().Text($"CAE: {invoice.CAE}").SemiBold();
                         col.Item().Text($"Vencimiento CAE: {invoice.CAEExpirationDate:dd/MM/yyyy}");
+                        col.Item().PaddingTop(3).Text("Verifique este comprobante escaneando el código QR.").FontSize(8).FontColor(Colors.Grey.Darken1);
                     });
-                    
-                    row.RelativeItem().AlignRight().Text(x =>
+
+                    row.ConstantItem(90).AlignRight().AlignBottom().Text(x =>
                     {
                         x.Span("Página ");
                         x.CurrentPageNumber();

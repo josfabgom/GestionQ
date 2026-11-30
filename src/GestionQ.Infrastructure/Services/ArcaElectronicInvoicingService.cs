@@ -44,6 +44,11 @@ namespace GestionQ.Infrastructure.Services
         private static ArcaCertificateStatus? _cachedCertStatus;
         private static DateTime _certStatusCacheExpiration = DateTime.MinValue;
 
+        private static string? _padronToken;
+        private static string? _padronSign;
+        private static DateTime _padronTokenExpiration = DateTime.MinValue;
+        private static string _padronServiceName = "ws_sr_constancia_inscripcion";
+
         private readonly IServiceProvider _serviceProvider;
         private readonly IConfiguration _configuration;
 
@@ -215,6 +220,217 @@ namespace GestionQ.Infrastructure.Services
             string json = JsonSerializer.Serialize(payload);
             string base64 = Convert.ToBase64String(Encoding.UTF8.GetBytes(json));
             return $"https://www.afip.gob.ar/fe/qr/?p={base64}";
+        }
+
+        private static bool IsValidCuit(string cuit)
+        {
+            if (string.IsNullOrEmpty(cuit) || cuit.Length != 11 || !cuit.All(char.IsDigit)) return false;
+            int[] mult = { 5, 4, 3, 2, 7, 6, 5, 4, 3, 2 };
+            int sum = 0;
+            for (int i = 0; i < 10; i++) sum += (cuit[i] - '0') * mult[i];
+            int mod = 11 - (sum % 11);
+            int expected = mod == 11 ? 0 : (mod == 10 ? 9 : mod);
+            return expected == (cuit[10] - '0');
+        }
+
+        private async Task<(string Token, string Sign)> AuthenticateServiceAsync(string serviceName)
+        {
+            var certsFolder = Path.Combine(Directory.GetCurrentDirectory(), "Certificados");
+            var keyPath = string.IsNullOrEmpty(_keyPath) ? Path.Combine(certsFolder, "private.key") : _keyPath;
+            var crtPath = string.IsNullOrEmpty(_certPath) ? Path.Combine(certsFolder, "certificate.crt") : _certPath;
+
+            X509Certificate2 cert;
+            if (crtPath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!File.Exists(crtPath)) throw new Exception($"No se encuentra el certificado: {crtPath}");
+                cert = new X509Certificate2(crtPath, _certPassword ?? string.Empty, X509KeyStorageFlags.EphemeralKeySet);
+            }
+            else
+            {
+                if (!File.Exists(keyPath) || !File.Exists(crtPath))
+                    throw new Exception("Faltan las credenciales criptográficas de ARCA.");
+                string keyPem = await File.ReadAllTextAsync(keyPath);
+                string crtPem = await File.ReadAllTextAsync(crtPath);
+                cert = X509Certificate2.CreateFromPem(crtPem, keyPem);
+                if (System.Runtime.InteropServices.RuntimeInformation.IsOSPlatform(System.Runtime.InteropServices.OSPlatform.Windows))
+                {
+                    cert = new X509Certificate2(cert.Export(X509ContentType.Pkcs12, "temp"), "temp", X509KeyStorageFlags.EphemeralKeySet);
+                }
+            }
+
+            using (cert)
+            {
+                DateTime genTime = DateTime.UtcNow.AddMinutes(-5);
+                DateTime expTime = DateTime.UtcNow.AddHours(12);
+                string uniqueId = ((uint)DateTimeOffset.UtcNow.ToUnixTimeSeconds()).ToString();
+                string traXml = $@"<?xml version=""1.0"" encoding=""UTF-8""?>
+<loginTicketRequest version=""1.0"">
+  <header>
+    <uniqueId>{uniqueId}</uniqueId>
+    <generationTime>{genTime:s}-00:00</generationTime>
+    <expirationTime>{expTime:s}-00:00</expirationTime>
+  </header>
+  <service>{serviceName}</service>
+</loginTicketRequest>";
+
+                var signedCms = new SignedCms(new ContentInfo(Encoding.UTF8.GetBytes(traXml)));
+                signedCms.ComputeSignature(new CmsSigner(cert));
+                string cmsBase64 = Convert.ToBase64String(signedCms.Encode());
+
+                string soapLogin = $@"<?xml version=""1.0"" encoding=""utf-8""?>
+<soapenv:Envelope xmlns:soapenv=""http://schemas.xmlsoap.org/soap/envelope/"" xmlns:wsaa=""http://wsaa.view.sua.dgi.afip.gov.ar/"">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <wsaa:loginCms><wsaa:in0>{cmsBase64}</wsaa:in0></wsaa:loginCms>
+  </soapenv:Body>
+</soapenv:Envelope>";
+
+                var httpContent = new StringContent(soapLogin, Encoding.UTF8, "text/xml");
+                httpContent.Headers.Add("SOAPAction", "\"\"");
+                var httpResponse = await _httpClient.PostAsync(_wsaaUrl, httpContent);
+                var responseXml = await httpResponse.Content.ReadAsStringAsync();
+
+                if (!httpResponse.IsSuccessStatusCode)
+                {
+                    if (responseXml.Contains("notAuthorized", StringComparison.OrdinalIgnoreCase) || responseXml.Contains("no autorizado", StringComparison.OrdinalIgnoreCase))
+                        throw new Exception($"El certificado no tiene habilitado el servicio '{serviceName}' en el Administrador de Relaciones de ARCA.");
+                    throw new Exception($"Error WSAA ({serviceName}): HTTP {httpResponse.StatusCode}");
+                }
+
+                var doc = XDocument.Parse(responseXml);
+                var loginCmsReturn = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "loginCmsReturn")?.Value;
+                if (string.IsNullOrEmpty(loginCmsReturn)) throw new Exception("WSAA no devolvió ticket de acceso válido.");
+
+                var innerDoc = XDocument.Parse(loginCmsReturn);
+                var token = innerDoc.Descendants().FirstOrDefault(x => x.Name.LocalName == "token")?.Value ?? "";
+                var sign = innerDoc.Descendants().FirstOrDefault(x => x.Name.LocalName == "sign")?.Value ?? "";
+                return (token, sign);
+            }
+        }
+
+        public async Task<ArcaTaxpayerInfo> LookupCuitAsync(string cuit)
+        {
+            var result = new ArcaTaxpayerInfo();
+            string cleanCuit = new string((cuit ?? string.Empty).Where(char.IsDigit).ToArray());
+            result.Cuit = cleanCuit;
+
+            if (!IsValidCuit(cleanCuit))
+            {
+                result.Success = false;
+                result.ErrorMessage = "El CUIT ingresado no es válido (debe tener 11 dígitos y dígito verificador correcto).";
+                return result;
+            }
+
+            try
+            {
+                await LoadSettingsAsync();
+                string emitterCuit = new string((_cuit ?? string.Empty).Where(char.IsDigit).ToArray());
+                if (string.IsNullOrWhiteSpace(emitterCuit))
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "No hay CUIT de empresa configurado en Configuración AFIP / ARCA.";
+                    return result;
+                }
+
+                if (string.IsNullOrEmpty(_padronToken) || string.IsNullOrEmpty(_padronSign) || DateTime.Now >= _padronTokenExpiration)
+                {
+                    try
+                    {
+                        var auth = await AuthenticateServiceAsync("ws_sr_constancia_inscripcion");
+                        _padronToken = auth.Token;
+                        _padronSign = auth.Sign;
+                        _padronServiceName = "ws_sr_constancia_inscripcion";
+                        _padronTokenExpiration = DateTime.Now.AddHours(10);
+                    }
+                    catch
+                    {
+                        var auth = await AuthenticateServiceAsync("ws_sr_padron_a5");
+                        _padronToken = auth.Token;
+                        _padronSign = auth.Sign;
+                        _padronServiceName = "ws_sr_padron_a5";
+                        _padronTokenExpiration = DateTime.Now.AddHours(10);
+                    }
+                }
+
+                bool isProd = _wsfeUrl.Contains("servicios1.afip.gov.ar", StringComparison.OrdinalIgnoreCase);
+                string padronUrl = isProd
+                    ? "https://aws.afip.gov.ar/sr-padron/webservices/personaServiceA5"
+                    : "https://awshomo.afip.gov.ar/sr-padron/webservices/personaServiceA5";
+
+                string soapBody = $@"<?xml version=""1.0"" encoding=""utf-8""?>
+<soapenv:Envelope xmlns:soapenv=""http://schemas.xmlsoap.org/soap/envelope/"" xmlns:a5=""http://a5.soap.ws.server.puc.sr/"">
+  <soapenv:Header/>
+  <soapenv:Body>
+    <a5:getPersona_v2>
+      <token>{_padronToken}</token>
+      <sign>{_padronSign}</sign>
+      <cuitRepresentada>{emitterCuit}</cuitRepresentada>
+      <idPersona>{cleanCuit}</idPersona>
+    </a5:getPersona_v2>
+  </soapenv:Body>
+</soapenv:Envelope>";
+
+                var content = new StringContent(soapBody, Encoding.UTF8, "text/xml");
+                content.Headers.Add("SOAPAction", "\"\"");
+                var httpResp = await _httpClient.PostAsync(padronUrl, content);
+                var xml = await httpResp.Content.ReadAsStringAsync();
+
+                var doc = XDocument.Parse(xml);
+                var fault = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "faultstring")?.Value;
+                if (!string.IsNullOrWhiteSpace(fault))
+                {
+                    result.Success = false;
+                    result.ErrorMessage = $"ARCA Padrón: {fault}";
+                    return result;
+                }
+
+                var datosGenerales = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "datosGenerales");
+                if (datosGenerales == null)
+                {
+                    result.Success = false;
+                    result.ErrorMessage = "No se encontraron datos para el CUIT consultado en ARCA.";
+                    return result;
+                }
+
+                string razonSocial = datosGenerales.Elements().FirstOrDefault(x => x.Name.LocalName == "razonSocial")?.Value ?? "";
+                if (string.IsNullOrWhiteSpace(razonSocial))
+                {
+                    string apellido = datosGenerales.Elements().FirstOrDefault(x => x.Name.LocalName == "apellido")?.Value ?? "";
+                    string nombre = datosGenerales.Elements().FirstOrDefault(x => x.Name.LocalName == "nombre")?.Value ?? "";
+                    razonSocial = $"{apellido} {nombre}".Trim();
+                }
+
+                var dom = datosGenerales.Elements().FirstOrDefault(x => x.Name.LocalName == "domicilioFiscal");
+                string direccion = dom?.Elements().FirstOrDefault(x => x.Name.LocalName == "direccion")?.Value ?? "";
+                string localidad = dom?.Elements().FirstOrDefault(x => x.Name.LocalName == "localidad")?.Value
+                    ?? dom?.Elements().FirstOrDefault(x => x.Name.LocalName == "descripcionProvincia")?.Value ?? "";
+
+                // Detectar Condición frente al IVA
+                var impuestosIds = doc.Descendants()
+                    .Where(x => x.Name.LocalName == "impuesto")
+                    .Select(x => x.Elements().FirstOrDefault(e => e.Name.LocalName == "idImpuesto")?.Value)
+                    .Where(v => !string.IsNullOrEmpty(v))
+                    .ToHashSet();
+
+                bool hasMonotributoNode = doc.Descendants().Any(x => x.Name.LocalName == "datosMonotributo");
+                string taxCond = "Consumidor Final";
+                if (impuestosIds.Contains("30")) taxCond = "Responsable Inscripto";
+                else if (hasMonotributoNode || impuestosIds.Contains("20") || impuestosIds.Contains("5095")) taxCond = "Monotributista";
+                else if (impuestosIds.Contains("32")) taxCond = "Exento";
+
+                result.Success = true;
+                result.Name = razonSocial;
+                result.Address = direccion;
+                result.Locality = localidad;
+                result.TaxCondition = taxCond;
+                return result;
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.ErrorMessage = ex.Message;
+                return result;
+            }
         }
 
         public async Task<int> GetLastAuthorizedVoucherAsync(int posNumber, int voucherTypeCode)

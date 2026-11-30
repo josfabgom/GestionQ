@@ -30,7 +30,13 @@
 
                 <div class="form-group">
                     <label asp-for="Cuit" class="control-label"></label>
-                    <input asp-for="Cuit" class="form-control" />
+                    <div style="display: flex; gap: 0.5rem;">
+                        <input asp-for="Cuit" class="form-control" placeholder="Ej: 20123456789" />
+                        <button type="button" id="btnLookupArca" class="btn-secondary" style="white-space: nowrap; padding: 0.5rem 0.9rem;" onclick="lookupCuitArca()">
+                            <i class="fa-solid fa-magnifying-glass"></i> Buscar ARCA
+                        </button>
+                    </div>
+                    <small id="arcaLookupStatus" style="display:block; margin-top: 0.25rem; color: var(--text-muted);"></small>
                     <span asp-validation-for="Cuit" class="text-danger"></span>
                 </div>
 
@@ -111,6 +117,42 @@
                     preview.innerHTML = '<img src="' + e.target.result + '" style="width: 100%; height: 100%; object-fit: cover;" />';
                 }
                 reader.readAsDataURL(input.files[0]);
+            }
+        }
+
+        async function lookupCuitArca() {
+            const cuitInput = document.getElementById('Cuit');
+            const statusEl = document.getElementById('arcaLookupStatus');
+            const btn = document.getElementById('btnLookupArca');
+            const cuit = (cuitInput.value || '').replace(/\D/g, '');
+            if (cuit.length !== 11) {
+                statusEl.style.color = '#f87171';
+                statusEl.textContent = 'Ingrese un CUIT de 11 dígitos.';
+                return;
+            }
+            btn.disabled = true;
+            statusEl.style.color = '#60a5fa';
+            statusEl.textContent = 'Consultando padrón ARCA...';
+            try {
+                const res = await fetch('/Customers/LookupCuit?cuit=' + encodeURIComponent(cuit));
+                const data = await res.json();
+                if (data.success) {
+                    cuitInput.value = data.cuit;
+                    if (data.name) document.getElementById('Name').value = data.name;
+                    if (data.address) document.getElementById('Address').value = data.address;
+                    if (data.locality) document.getElementById('Locality').value = data.locality;
+                    if (data.taxConditionId) document.getElementById('TaxConditionId').value = data.taxConditionId;
+                    statusEl.style.color = '#34d399';
+                    statusEl.textContent = 'Datos cargados desde ARCA (' + data.taxCondition + ').';
+                } else {
+                    statusEl.style.color = '#f87171';
+                    statusEl.textContent = data.message || 'No se encontraron datos en ARCA.';
+                }
+            } catch (e) {
+                statusEl.style.color = '#f87171';
+                statusEl.textContent = 'Error de comunicación al consultar ARCA.';
+            } finally {
+                btn.disabled = false;
             }
         }
     </script>

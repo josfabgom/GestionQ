@@ -754,6 +754,37 @@ namespace GestionQ.Web.Controllers
             };
         }
 
+        // GET: ElectronicInvoices/ExportLibroIvaVentas
+        [HttpGet]
+        public async Task<IActionResult> ExportLibroIvaVentas(int? year, int? month)
+        {
+            int targetYear = year ?? DateTime.Now.Year;
+            int targetMonth = month ?? DateTime.Now.Month;
+            if (targetMonth < 1 || targetMonth > 12) targetMonth = DateTime.Now.Month;
+
+            var start = new DateTime(targetYear, targetMonth, 1);
+            var end = start.AddMonths(1);
+
+            var invoices = await _context.ElectronicInvoices
+                .AsNoTracking()
+                .Where(e => e.IssueDate >= start && e.IssueDate < end
+                    && (e.Status == "Approved" || e.Status == "Aprobado"))
+                .OrderBy(e => e.IssueDate)
+                .ThenBy(e => e.PointOfSaleNumber)
+                .ThenBy(e => e.InvoiceTypeCode)
+                .ThenBy(e => e.InvoiceNumber)
+                .ToListAsync();
+
+            if (!invoices.Any())
+            {
+                TempData["ErrorMessage"] = $"No hay comprobantes ARCA aprobados para {targetMonth:D2}/{targetYear}.";
+                return RedirectToAction(nameof(Spool));
+            }
+
+            byte[] zipBytes = GestionQ.Web.Services.LibroIvaVentasExporter.BuildMonthlyZip(invoices, targetYear, targetMonth);
+            string fileName = $"Libro_IVA_Ventas_{targetYear:D4}_{targetMonth:D2}.zip";
+            return File(zipBytes, "application/zip", fileName);
+        }
         // GET: ElectronicInvoices/Spool
         public async Task<IActionResult> Spool()
         {
