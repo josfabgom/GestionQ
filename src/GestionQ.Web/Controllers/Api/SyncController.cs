@@ -160,9 +160,20 @@ namespace GestionQ.Web.Controllers.Api
                 decimal.TryParse(dniThresholdSetting.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dniThreshold);
             }
 
+            var afipCuitSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "Afip_Cuit");
+            string resolvedCuit = !string.IsNullOrWhiteSpace(afipCuitSetting?.Value)
+                ? afipCuitSetting.Value
+                : (_config["CompanyInfo:Cuit"] ?? string.Empty);
+
             var companyInfo = new CompanyInfoSyncDto
             {
                 Name = _config["CompanyInfo:Name"] ?? "GestionQ",
+                FantasyName = _config["CompanyInfo:FantasyName"] ?? string.Empty,
+                Cuit = resolvedCuit,
+                Address = _config["CompanyInfo:Address"] ?? string.Empty,
+                TaxCondition = _config["CompanyInfo:TaxCondition"] ?? string.Empty,
+                IIBB = _config["CompanyInfo:IIBB"] ?? string.Empty,
+                StartOfActivities = _config["CompanyInfo:StartOfActivities"] ?? string.Empty,
                 LogoUrl = "/images/logo.png",
                 DefaultPaymentMethodId = defaultPmId,
                 ConsumerFinalDniThreshold = dniThreshold

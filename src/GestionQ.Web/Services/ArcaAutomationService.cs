@@ -19,6 +19,13 @@ namespace GestionQ.Web.Services
         public string CAEExpiration { get; set; } = string.Empty;
         public string VoucherNumber { get; set; } = string.Empty;
         public string InvoiceType { get; set; } = string.Empty;
+        public int InvoiceTypeCode { get; set; }
+        public string CustomerTaxCondition { get; set; } = "Consumidor Final";
+        public int DocTypeCode { get; set; } = 99;
+        public string DocNumber { get; set; } = string.Empty;
+        public decimal NetAmount { get; set; }
+        public decimal VatAmount { get; set; }
+        public decimal ExemptAmount { get; set; }
         public string QrUrl { get; set; } = string.Empty;
         public int? InvoiceId { get; set; }
     }
@@ -104,6 +111,13 @@ namespace GestionQ.Web.Services
                     CAEExpiration = sale.ElectronicInvoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
                     VoucherNumber = sale.ElectronicInvoice.FormattedVoucherNumber,
                     InvoiceType = existingType,
+                    InvoiceTypeCode = sale.ElectronicInvoice.InvoiceTypeCode,
+                    CustomerTaxCondition = string.IsNullOrWhiteSpace(sale.ElectronicInvoice.CustomerTaxCondition) ? "Consumidor Final" : sale.ElectronicInvoice.CustomerTaxCondition,
+                    DocTypeCode = sale.ElectronicInvoice.DocTypeCode,
+                    DocNumber = sale.ElectronicInvoice.DocNumber ?? string.Empty,
+                    NetAmount = sale.ElectronicInvoice.NetAmount,
+                    VatAmount = sale.ElectronicInvoice.VatAmount,
+                    ExemptAmount = sale.ElectronicInvoice.ExemptAmount,
                     QrUrl = qrUrl,
                     InvoiceId = sale.ElectronicInvoice.Id
                 };
@@ -291,6 +305,13 @@ namespace GestionQ.Web.Services
                     CAEExpiration = invoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
                     VoucherNumber = invoice.FormattedVoucherNumber,
                     InvoiceType = invoice.InvoiceTypeDesc,
+                    InvoiceTypeCode = invoice.InvoiceTypeCode,
+                    CustomerTaxCondition = string.IsNullOrWhiteSpace(invoice.CustomerTaxCondition) ? "Consumidor Final" : invoice.CustomerTaxCondition,
+                    DocTypeCode = invoice.DocTypeCode,
+                    DocNumber = invoice.DocNumber ?? string.Empty,
+                    NetAmount = invoice.NetAmount,
+                    VatAmount = invoice.VatAmount,
+                    ExemptAmount = invoice.ExemptAmount,
                     QrUrl = qrUrl,
                     InvoiceId = invoice.Id
                 };

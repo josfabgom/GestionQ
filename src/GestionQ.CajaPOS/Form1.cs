@@ -2418,9 +2418,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				}
 				
 				string caeTextoAdicional = "";
-				string fiscalVoucherNumber = "";
-				string fiscalInvoiceType = "";
-				string fiscalQrUrl = "";
+				FiscalTicketInfo? fiscalInfo = null;
 				if (sale.RequestElectronicInvoice)
 				{
 					try
@@ -2447,9 +2445,21 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 											{
 												caeExp = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
 											}
-											fiscalVoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "";
-											fiscalInvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "";
-											fiscalQrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : "";
+											fiscalInfo = new FiscalTicketInfo
+											{
+												CAE = cae,
+												CAEExpiration = caeExp,
+												VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
+												InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
+												InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
+												CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
+												DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
+												DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
+												NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
+												VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
+												ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
+												QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
+											};
 											caeTextoAdicional = $"\nCAE: {cae}\nVto CAE: {caeExp}\n[Comprobante Autorizado ARCA]";
 										}
 										else
@@ -2468,10 +2478,10 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 					catch { caeTextoAdicional = "\nCAE EN TRAMITE (Offline)"; }
 				}
 				
-				string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInvoiceType, fiscalVoucherNumber);
-				PrintTicket(text2, configuredPrinter, 1, fiscalQrUrl);
-				string confirmationMsg = !string.IsNullOrWhiteSpace(fiscalVoucherNumber)
-					? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInvoiceType) ? "Factura" : fiscalInvoiceType)}: {fiscalVoucherNumber}\nTicket: {_posNumber:D5}-{sale.Id:D8}"
+				string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInfo);
+				PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl);
+				string confirmationMsg = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber)
+					? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}\nTicket: {_posNumber:D5}-{sale.Id:D8}"
 					: $"Venta registrada.\nTicket: {_posNumber:D5}-{sale.Id:D8}";
 				ShowAutoCloseMessage(confirmationMsg, "Caja", 1500);
 				gridItems.Rows.Clear();
@@ -2821,29 +2831,88 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		return left + new string(' ', spaces) + right;
 	}
 
-	private string GenerateTicketText(Sale sale, string caeTextoAdicional = "", string fiscalInvoiceType = "", string fiscalVoucherNumber = "")
+	private sealed class FiscalTicketInfo
+	{
+		public string CAE { get; set; } = "";
+		public string CAEExpiration { get; set; } = "";
+		public string VoucherNumber { get; set; } = "";
+		public string InvoiceType { get; set; } = "";
+		public int InvoiceTypeCode { get; set; }
+		public string CustomerTaxCondition { get; set; } = "Consumidor Final";
+		public int DocTypeCode { get; set; } = 99;
+		public string DocNumber { get; set; } = "";
+		public decimal NetAmount { get; set; }
+		public decimal VatAmount { get; set; }
+		public decimal ExemptAmount { get; set; }
+		public string QrUrl { get; set; } = "";
+	}
+
+	private string GenerateTicketText(Sale sale, string caeTextoAdicional = "", FiscalTicketInfo? fiscalInfo = null)
 	{
 		const int ticketWidth = 33;
 		string sepDouble = new string('=', ticketWidth);
 		string sepSingle = new string('-', ticketWidth);
+		bool isFiscal = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
 
 		System.Text.StringBuilder sb = new System.Text.StringBuilder();
 		using LocalDbContext db = new LocalDbContext();
+		var settingsDict = db.SystemSettings.ToDictionary(s => s.Key, s => s.Value);
+		string GetSetting(string key) => settingsDict.TryGetValue(key, out var val) ? (val ?? "").Trim() : "";
 
-		var companySetting = db.SystemSettings.FirstOrDefault(s => s.Key == "CompanyName");
-		if (companySetting != null && !string.IsNullOrWhiteSpace(companySetting.Value))
+		string fantasyName = GetSetting("CompanyFantasyName");
+		string companyName = GetSetting("CompanyName");
+		string companyCuit = GetSetting("CompanyCuit");
+		string companyAddress = GetSetting("CompanyAddress");
+		string companyTaxCond = GetSetting("CompanyTaxCondition");
+		string companyIIBB = GetSetting("CompanyIIBB");
+		string companyStart = GetSetting("CompanyStartOfActivities");
+
+		if (!string.IsNullOrWhiteSpace(fantasyName))
 		{
-			sb.AppendLine(CenterTicketText(companySetting.Value.ToUpper(), ticketWidth));
+			sb.AppendLine(CenterTicketText(fantasyName.ToUpper(), ticketWidth));
 		}
-		string docTitle = !string.IsNullOrWhiteSpace(fiscalVoucherNumber)
-			? (string.IsNullOrWhiteSpace(fiscalInvoiceType) ? "FACTURA ELECTRONICA" : fiscalInvoiceType.ToUpper())
-			: "TICKET DE VENTA";
+		if (!string.IsNullOrWhiteSpace(companyName) && !string.Equals(companyName, fantasyName, StringComparison.OrdinalIgnoreCase))
+		{
+			sb.AppendLine(CenterTicketText(companyName.ToUpper(), ticketWidth));
+		}
+
+		// Datos obligatorios del emisor en comprobantes fiscales ARCA (RG 1415)
+		if (isFiscal)
+		{
+			if (!string.IsNullOrWhiteSpace(companyAddress))
+				sb.AppendLine(CenterTicketText(companyAddress, ticketWidth));
+			if (!string.IsNullOrWhiteSpace(companyCuit))
+				sb.AppendLine($"CUIT: {companyCuit}");
+			if (!string.IsNullOrWhiteSpace(companyTaxCond))
+				sb.AppendLine($"IVA:  {companyTaxCond}");
+			if (!string.IsNullOrWhiteSpace(companyIIBB))
+				sb.AppendLine($"IIBB: {companyIIBB}");
+			if (!string.IsNullOrWhiteSpace(companyStart))
+			{
+				string formattedStart = DateTime.TryParse(companyStart, out DateTime startDt)
+					? startDt.ToString("dd/MM/yyyy")
+					: companyStart;
+				sb.AppendLine($"Inicio Act.: {formattedStart}");
+			}
+			sb.AppendLine(sepSingle);
+		}
+
+		string docTitle;
+		if (isFiscal)
+		{
+			string baseTitle = string.IsNullOrWhiteSpace(fiscalInfo!.InvoiceType) ? "FACTURA ELECTRONICA" : fiscalInfo.InvoiceType.ToUpper();
+			docTitle = fiscalInfo.InvoiceTypeCode > 0 ? $"{baseTitle} (Cod. {fiscalInfo.InvoiceTypeCode:D3})" : baseTitle;
+		}
+		else
+		{
+			docTitle = "TICKET DE VENTA";
+		}
 		sb.AppendLine(CenterTicketText(docTitle, ticketWidth));
 		sb.AppendLine(sepDouble);
 		sb.AppendLine($"Fecha:   {sale.Date:dd/MM/yyyy HH:mm}");
-		if (!string.IsNullOrWhiteSpace(fiscalVoucherNumber))
+		if (isFiscal)
 		{
-			sb.AppendLine($"Comp.:   {fiscalVoucherNumber}");
+			sb.AppendLine($"Comp.:   {fiscalInfo!.VoucherNumber}");
 		}
 		sb.AppendLine($"Ticket:  {_posNumber:D5}-{sale.Id:D8}");
 
@@ -2857,15 +2926,32 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		sb.AppendLine($"Cajero:  {cajeroName}");
 
 		string customerName = "Consumidor Final";
+		string customerDocLine = "";
 		if (sale.CustomerId.HasValue)
 		{
 			var cust = db.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value);
-			if (cust != null && !string.IsNullOrWhiteSpace(cust.Name))
+			if (cust != null)
 			{
-				customerName = cust.Name;
+				if (!string.IsNullOrWhiteSpace(cust.Name)) customerName = cust.Name;
+				if (!string.IsNullOrWhiteSpace(cust.Cuit)) customerDocLine = $"CUIT:    {cust.Cuit}";
+				else if (!string.IsNullOrWhiteSpace(cust.Dni)) customerDocLine = $"DNI:     {cust.Dni}";
 			}
 		}
 		sb.AppendLine(FormatTicketLine("Cliente:", customerName, ticketWidth));
+		if (isFiscal)
+		{
+			string recIva = !string.IsNullOrWhiteSpace(fiscalInfo!.CustomerTaxCondition) ? fiscalInfo.CustomerTaxCondition : "Consumidor Final";
+			sb.AppendLine(FormatTicketLine("IVA:", recIva, ticketWidth));
+			if (!string.IsNullOrWhiteSpace(fiscalInfo.DocNumber) && fiscalInfo.DocNumber != "0")
+			{
+				string docLabel = fiscalInfo.DocTypeCode == 80 ? "CUIT:" : (fiscalInfo.DocTypeCode == 96 ? "DNI:" : "Doc.:");
+				sb.AppendLine(FormatTicketLine(docLabel, fiscalInfo.DocNumber, ticketWidth));
+			}
+			else if (!string.IsNullOrWhiteSpace(customerDocLine))
+			{
+				sb.AppendLine(customerDocLine);
+			}
+		}
 		sb.AppendLine(sepSingle);
 		sb.AppendLine(FormatTicketLine("Cant Descripcion", "Importe", ticketWidth));
 		sb.AppendLine(sepSingle);
@@ -2902,7 +2988,25 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				sb.AppendLine(FormatTicketLine("DESC. PAGO:", $"-${sale.PaymentDiscountAmount:N2}", ticketWidth));
 			}
 		}
+		if (isFiscal && fiscalInfo!.InvoiceTypeCode == 1)
+		{
+			// Factura A: discriminación obligatoria de Neto e IVA
+			sb.AppendLine(FormatTicketLine("SUBTOTAL NETO:", $"${fiscalInfo.NetAmount:N2}", ticketWidth));
+			if (fiscalInfo.ExemptAmount > 0m)
+			{
+				sb.AppendLine(FormatTicketLine("EXENTO:", $"${fiscalInfo.ExemptAmount:N2}", ticketWidth));
+			}
+			sb.AppendLine(FormatTicketLine("IVA:", $"${fiscalInfo.VatAmount:N2}", ticketWidth));
+		}
 		sb.AppendLine(FormatTicketLine("TOTAL DE COMPRA:", $"${sale.TotalAmount:N2}", ticketWidth));
+		if (isFiscal && fiscalInfo!.InvoiceTypeCode == 6 && fiscalInfo.VatAmount > 0m)
+		{
+			// RG 5614 - Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)
+			sb.AppendLine(sepSingle);
+			sb.AppendLine(CenterTicketText("Reg. Transparencia Fiscal", ticketWidth));
+			sb.AppendLine(CenterTicketText("(Ley 27.743)", ticketWidth));
+			sb.AppendLine(FormatTicketLine("IVA Contenido:", $"${fiscalInfo.VatAmount:N2}", ticketWidth));
+		}
 		sb.AppendLine(sepSingle);
 
 		sb.AppendLine("Pagos:");

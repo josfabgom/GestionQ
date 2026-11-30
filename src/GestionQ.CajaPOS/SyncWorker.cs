@@ -150,8 +150,14 @@ namespace GestionQ.CajaPOS
                         var settings = await db.SystemSettings.ToListAsync();
                         db.SystemSettings.RemoveRange(settings);
                         
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyName", Value = result.CompanyInfo.Name });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyLogoUrl", Value = result.CompanyInfo.LogoUrl });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyName", Value = result.CompanyInfo.Name ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyFantasyName", Value = result.CompanyInfo.FantasyName ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyCuit", Value = result.CompanyInfo.Cuit ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyAddress", Value = result.CompanyInfo.Address ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyTaxCondition", Value = result.CompanyInfo.TaxCondition ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyIIBB", Value = result.CompanyInfo.IIBB ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyStartOfActivities", Value = result.CompanyInfo.StartOfActivities ?? "" });
+                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyLogoUrl", Value = result.CompanyInfo.LogoUrl ?? "" });
                         
                         if (result.CompanyInfo.DefaultPaymentMethodId.HasValue)
                         {

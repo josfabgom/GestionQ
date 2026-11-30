@@ -816,6 +816,13 @@ namespace GestionQ.Web.Controllers
                     caeExpiration = res.CAEExpiration,
                     voucherNumber = res.VoucherNumber,
                     invoiceType = res.InvoiceType,
+                    invoiceTypeCode = res.InvoiceTypeCode,
+                    customerTaxCondition = res.CustomerTaxCondition,
+                    docTypeCode = res.DocTypeCode,
+                    docNumber = res.DocNumber,
+                    netAmount = res.NetAmount,
+                    vatAmount = res.VatAmount,
+                    exemptAmount = res.ExemptAmount,
                     qrUrl = res.QrUrl
                 });
             }
