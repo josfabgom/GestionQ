@@ -794,7 +794,7 @@ namespace GestionQ.Web.Controllers
 
         // POST: ElectronicInvoices/QuickInvoice
         [HttpPost]
-                [HttpPost]
+        [AllowAnonymous]
         [Route("api/invoice/quick/{globalId}")]
         public async Task<IActionResult> QuickInvoiceByGlobalId([FromRoute] Guid globalId)
         {

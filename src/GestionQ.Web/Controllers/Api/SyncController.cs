@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System;
 using System.Linq;
@@ -188,12 +188,12 @@ namespace GestionQ.Web.Controllers.Api
             var activePromosEntities = await _context.PromotionRules.Include(p => p.Products).ThenInclude(p => p.Product).Where(p => p.IsActive).ToListAsync();
             var activePromosResult = activePromosEntities.Select(p => new PromotionSyncDto {
                 Id = p.Id,
-                Name = "â€¢ " + p.Name,
+                Name = "• " + p.Name,
                 Details = (p.Type == GestionQ.Domain.Entities.PromotionType.Percentage ? $"Descuento: {p.Value}%" :
                            p.Type == GestionQ.Domain.Entities.PromotionType.FixedAmount ? $"Descuento: ${p.Value}" :
                            p.Type == GestionQ.Domain.Entities.PromotionType.XForY ? $"Lleva {p.BuyQuantity} Paga {p.PayQuantity}" :
                            $"Volumen: {p.Value}") + "\r\nProductos aplicables:\r\n" + string.Join("\r\n", p.Products.Select(pr => "- " + pr.Product?.Name)) + 
-                           $"\r\nVÃ¡lido hasta: {(p.EndDate.HasValue ? p.EndDate.Value.ToString("dd/MM/yyyy") : "Sin lÃ­mite")}",
+                           $"\r\nVálido hasta: {(p.EndDate.HasValue ? p.EndDate.Value.ToString("dd/MM/yyyy") : "Sin límite")}",
                 Type = p.Type.ToString(),
                 Value = p.Value,
                 BuyQuantity = p.BuyQuantity,
@@ -406,7 +406,7 @@ namespace GestionQ.Web.Controllers.Api
                                     ProductId = product.Id,
                                     Quantity = item.Quantity,
                                     Type = MovementType.Return,
-                                    Concept = $"AnulaciÃ³n de Venta (SincronizaciÃ³n POS) de {item.Quantity} un.",
+                                    Concept = $"Anulación de Venta (Sincronización POS) de {item.Quantity} un.",
                                     PreviousStock = previousStock,
                                     NewStock = product.Stock
                                 });
@@ -610,7 +610,7 @@ namespace GestionQ.Web.Controllers.Api
                                 Date = DateTime.Now,
                                 Type = "Ingreso",
                                 Amount = netoEfectivo,
-                                Concept = $"RendiciÃ³n Caja POS #{register.Id} - Efectivo",
+                                Concept = $"Rendición Caja POS #{register.Id} - Efectivo",
                                 UserId = register.UserId,
                                 SourceCashRegisterId = register.Id
                             });
@@ -643,7 +643,7 @@ namespace GestionQ.Web.Controllers.Api
                                 Date = DateTime.Now,
                                 Type = "Ingreso",
                                 Amount = pago.Total,
-                                Concept = $"RendiciÃ³n Caja POS #{register.Id} - {pago.Metodo}",
+                                Concept = $"Rendición Caja POS #{register.Id} - {pago.Metodo}",
                                 UserId = register.UserId,
                                 SourceCashRegisterId = register.Id
                             });

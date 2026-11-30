@@ -12,14 +12,14 @@
 
         <div class="form-group" style="margin-bottom: 1rem;">
             <label asp-for="Name" class="control-label">Nombre del Departamento</label>
-            <input asp-for="Name" class="form-control" placeholder="Ej: CarnicerÌa, VerdulerÌa..." />
+            <input asp-for="Name" class="form-control" placeholder="Ej: Carnicer√≠a, Verduler√≠a..." />
             <span asp-validation-for="Name" class="text-danger"></span>
         </div>
 
         <div class="form-group" style="margin-bottom: 1rem;">
-            <label asp-for="Hotkey" class="control-label">Tecla R·pida (Hotkey)</label>
+            <label asp-for="Hotkey" class="control-label">Tecla R√°pida (Hotkey)</label>
             <select asp-for="Hotkey" class="form-control">
-                <option value="">-- Sin Tecla R·pida --</option>
+                <option value="">-- Sin Tecla R√°pida --</option>
                 <option value="F1">F1</option>
                 <option value="F2">F2</option>
                 <option value="F3">F3</option>
@@ -31,11 +31,11 @@
                 <option value="F10">F10</option>
             </select>
             <span asp-validation-for="Hotkey" class="text-danger"></span>
-            <small style="color: #64748b; display: block; margin-top: 0.25rem;">Esta tecla agregar· directamente artÌculos a este departamento en la pantalla de ventas.</small>
+            <small style="color: #64748b; display: block; margin-top: 0.25rem;">Esta tecla agregar√° directamente art√≠culos a este departamento en la pantalla de ventas.</small>
         </div>
 
         <div class="form-group" style="margin-bottom: 1rem;">
-            <label asp-for="VatRateId" class="control-label">AlÌcuota IVA</label>
+            <label asp-for="VatRateId" class="control-label">Al√≠cuota IVA</label>
             <select asp-for="VatRateId" class="form-control" asp-items="ViewBag.VatRates"></select>
             <span asp-validation-for="VatRateId" class="text-danger"></span>
         </div>
@@ -52,7 +52,7 @@
                 </div>
                 <input type="file" name="image" id="imageInput" style="display: none;" accept="image/*" />
                 <button type="button" onclick="document.getElementById('imageInput').click()" class="btn-secondary" style="width: 100%;">Elegir Imagen</button>
-                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Pega una imagen (Ctrl+V), arr·strala o presiona el botÛn.</p>
+                <p style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Pega una imagen (Ctrl+V), arr√°strala o presiona el bot√≥n.</p>
             </div>
         </div>
 
