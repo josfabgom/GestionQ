@@ -145,31 +145,45 @@ namespace GestionQ.CajaPOS
                 var result = await pullResponse.Content.ReadFromJsonAsync<SyncPullResponse>();
                 if (result != null)
                 {
+                    async Task UpsertSettingAsync(string key, string value)
+                    {
+                        var existing = db.SystemSettings.Local.FirstOrDefault(s => s.Key == key)
+                            ?? await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == key);
+                        if (existing == null)
+                        {
+                            db.SystemSettings.Add(new SystemSetting { Key = key, Value = value });
+                        }
+                        else
+                        {
+                            if (db.Entry(existing).State == EntityState.Deleted)
+                            {
+                                db.Entry(existing).State = EntityState.Modified;
+                            }
+                            existing.Value = value;
+                        }
+                    }
+
                     if (result.CompanyInfo != null)
                     {
-                        var settings = await db.SystemSettings.ToListAsync();
-                        db.SystemSettings.RemoveRange(settings);
-                        
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyName", Value = result.CompanyInfo.Name ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyFantasyName", Value = result.CompanyInfo.FantasyName ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyCuit", Value = result.CompanyInfo.Cuit ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyAddress", Value = result.CompanyInfo.Address ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyTaxCondition", Value = result.CompanyInfo.TaxCondition ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyIIBB", Value = result.CompanyInfo.IIBB ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyStartOfActivities", Value = result.CompanyInfo.StartOfActivities ?? "" });
-                        db.SystemSettings.Add(new SystemSetting { Key = "CompanyLogoUrl", Value = result.CompanyInfo.LogoUrl ?? "" });
-                        
+                        // Actualizar clave por clave sin borrar TicketPrinter, PosUsers ni otras configuraciones locales
+                        await UpsertSettingAsync("CompanyName", result.CompanyInfo.Name ?? "");
+                        await UpsertSettingAsync("CompanyFantasyName", result.CompanyInfo.FantasyName ?? "");
+                        await UpsertSettingAsync("CompanyCuit", result.CompanyInfo.Cuit ?? "");
+                        await UpsertSettingAsync("CompanyAddress", result.CompanyInfo.Address ?? "");
+                        await UpsertSettingAsync("CompanyPhone", result.CompanyInfo.Phone ?? "");
+                        await UpsertSettingAsync("CompanyEmail", result.CompanyInfo.Email ?? "");
+                        await UpsertSettingAsync("CompanyTaxCondition", result.CompanyInfo.TaxCondition ?? "");
+                        await UpsertSettingAsync("CompanyIIBB", result.CompanyInfo.IIBB ?? "");
+                        await UpsertSettingAsync("CompanyStartOfActivities", result.CompanyInfo.StartOfActivities ?? "");
+                        await UpsertSettingAsync("CompanyLogoUrl", result.CompanyInfo.LogoUrl ?? "");
+
                         if (result.CompanyInfo.DefaultPaymentMethodId.HasValue)
                         {
-                            db.SystemSettings.Add(new SystemSetting { Key = "DefaultPaymentMethodId", Value = result.CompanyInfo.DefaultPaymentMethodId.Value.ToString() });
+                            await UpsertSettingAsync("DefaultPaymentMethodId", result.CompanyInfo.DefaultPaymentMethodId.Value.ToString());
                         }
 
-                        db.SystemSettings.Add(new SystemSetting
-                        {
-                            Key = "Afip_ConsumerFinalDniThreshold",
-                            Value = result.CompanyInfo.ConsumerFinalDniThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture)
-                        });
-                        
+                        await UpsertSettingAsync("Afip_ConsumerFinalDniThreshold", result.CompanyInfo.ConsumerFinalDniThreshold.ToString(System.Globalization.CultureInfo.InvariantCulture));
+
                         if (!string.IsNullOrEmpty(result.CompanyInfo.LogoUrl))
                         {
                             await DownloadImageAsync(result.CompanyInfo.LogoUrl);
@@ -178,43 +192,17 @@ namespace GestionQ.CajaPOS
 
                     // Guardar el Punto de Venta asignado por el servidor (PosNumber y PosName)
                     int syncedPosNumber = result.PosNumber > 0 ? result.PosNumber : 1;
-                    var existingPosNum = db.SystemSettings.Local.FirstOrDefault(s => s.Key == "PosNumber")
-                        ?? await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "PosNumber");
-                    if (existingPosNum == null || db.Entry(existingPosNum).State == EntityState.Deleted)
-                    {
-                        db.SystemSettings.Add(new SystemSetting { Key = "PosNumber", Value = syncedPosNumber.ToString() });
-                    }
-                    else
-                    {
-                        existingPosNum.Value = syncedPosNumber.ToString();
-                    }
+                    await UpsertSettingAsync("PosNumber", syncedPosNumber.ToString());
 
                     if (!string.IsNullOrWhiteSpace(result.PosName))
                     {
-                        var existingPosName = db.SystemSettings.Local.FirstOrDefault(s => s.Key == "PosName")
-                            ?? await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "PosName");
-                        if (existingPosName == null || db.Entry(existingPosName).State == EntityState.Deleted)
-                        {
-                            db.SystemSettings.Add(new SystemSetting { Key = "PosName", Value = result.PosName });
-                        }
-                        else
-                        {
-                            existingPosName.Value = result.PosName;
-                        }
+                        await UpsertSettingAsync("PosName", result.PosName);
                     }
 
                     if (result.Users != null && result.Users.Any())
                     {
-                        var usersSetting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "PosUsers");
                         string usersText = System.Text.Json.JsonSerializer.Serialize(result.Users);
-                        if (usersSetting == null)
-                        {
-                            db.SystemSettings.Add(new SystemSetting { Key = "PosUsers", Value = usersText });
-                        }
-                        else
-                        {
-                            usersSetting.Value = usersText;
-                        }
+                        await UpsertSettingAsync("PosUsers", usersText);
                     }
 
                     if (result.Products.Any())

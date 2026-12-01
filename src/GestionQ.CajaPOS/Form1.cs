@@ -149,13 +149,13 @@ public class Form1 : Form
 
 	private Button btnSalesHistory = new Button();
 
-	private bool _requestElectronicInvoice = true;
+	private bool _requestElectronicInvoice = AppConfig.DefaultRequestElectronicInvoice;
 
 	private Label lblTitle = new Label();
 
-	private void ToggleInvoiceType()
+	private void ApplyInvoiceTypeUI(bool isElectronic)
 	{
-		_requestElectronicInvoice = !_requestElectronicInvoice;
+		_requestElectronicInvoice = isElectronic;
 		if (_requestElectronicInvoice)
 		{
 			lblTitle.ForeColor = Color.DeepSkyBlue;
@@ -166,6 +166,11 @@ public class Form1 : Form
 			lblTitle.ForeColor = Color.DarkGray;
 			lblTitle.Text = "Punto de Venta (Caja) - [TICKET INTERNO]";
 		}
+	}
+
+	private void ToggleInvoiceType()
+	{
+		ApplyInvoiceTypeUI(!_requestElectronicInvoice);
 	}
 
 	public Form1()
@@ -237,11 +242,15 @@ public class Form1 : Form
 				
 				if (openRegister != null)
 				{
-					if (openRegister.UserId != _userId)
+					if (openRegister.UserId != _userId && _userId != "local-cashier")
 					{
 						MessageBox.Show("La caja actual fue abierta por otro usuario. Para operar, inicie sesión con su usuario, o cierre la caja.", "Caja Ocupada", MessageBoxButtons.OK, MessageBoxIcon.Exclamation);
 						Application.Exit();
 						return;
+					}
+					if (_userId == "local-cashier" && !string.IsNullOrWhiteSpace(openRegister.UserId))
+					{
+						_userId = openRegister.UserId;
 					}
 					_cashRegisterId = openRegister.Id;
 				}
@@ -452,11 +461,10 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 			Dock = DockStyle.Top,
 			Height = 50
 		};
-		lblTitle.Text = "Punto de Venta (Caja) - [FACTURA ARCA]";
 		lblTitle.Font = new Font("Segoe UI", 16f, FontStyle.Bold);
 		lblTitle.AutoSize = true;
 		lblTitle.Location = new Point(0, 10);
-		lblTitle.ForeColor = Color.WhiteSmoke;
+		ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
 		FlowLayoutPanel flowLayoutPanel = new FlowLayoutPanel
 		{
 			Dock = DockStyle.Right,
@@ -476,14 +484,125 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 		btnSettings.FlatAppearance.BorderSize = 0;
 		btnSettings.Click += delegate
 		{
-			string serverUrl = AppConfig.ServerUrl;
-			string text4 = Interaction.InputBox("Ingresa la IP o URL del Servidor Principal (ej: http://192.168.1.50:5144):", "Configuración de Servidor", serverUrl);
-			if (!string.IsNullOrWhiteSpace(text4) && text4 != serverUrl)
+			string currentServerUrl = AppConfig.ServerUrl;
+			bool currentDefaultArca = AppConfig.DefaultRequestElectronicInvoice;
+
+			using Form cfgForm = new Form
 			{
-				AppConfig.ServerUrl = text4;
-				MessageBox.Show("Configuración guardada. La caja se reiniciará para aplicar los cambios.", "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
-				Application.Restart();
-				Environment.Exit(0);
+				Text = "Configuración de Caja",
+				Size = new Size(460, 290),
+				StartPosition = FormStartPosition.CenterParent,
+				FormBorderStyle = FormBorderStyle.FixedDialog,
+				MaximizeBox = false,
+				MinimizeBox = false,
+				BackColor = Color.FromArgb(24, 24, 34),
+				ForeColor = Color.White
+			};
+
+			Label lblUrl = new Label
+			{
+				Text = "IP o URL del Servidor Principal (ej: http://192.168.1.50:5144):",
+				Location = new Point(20, 18),
+				AutoSize = true,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				ForeColor = Color.Gainsboro
+			};
+			TextBox txtUrl = new TextBox
+			{
+				Text = currentServerUrl,
+				Location = new Point(20, 44),
+				Width = 404,
+				Font = new Font("Segoe UI", 10.5f),
+				BackColor = Color.FromArgb(38, 38, 52),
+				ForeColor = Color.White,
+				BorderStyle = BorderStyle.FixedSingle
+			};
+
+			Label lblTicketType = new Label
+			{
+				Text = "Tipo de ticket predeterminado para esta PC:",
+				Location = new Point(20, 88),
+				AutoSize = true,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				ForeColor = Color.Gainsboro
+			};
+			ComboBox cmbTicketType = new ComboBox
+			{
+				Location = new Point(20, 114),
+				Width = 404,
+				DropDownStyle = ComboBoxStyle.DropDownList,
+				Font = new Font("Segoe UI", 10.5f),
+				BackColor = Color.FromArgb(38, 38, 52),
+				ForeColor = Color.White,
+				FlatStyle = FlatStyle.Flat
+			};
+			cmbTicketType.Items.Add("Ticket Interno");
+			cmbTicketType.Items.Add("Factura ARCA");
+			cmbTicketType.SelectedIndex = currentDefaultArca ? 1 : 0;
+
+			Label lblHint = new Label
+			{
+				Text = "Después de cobrar cada venta, la caja volverá automáticamente\nal tipo predeterminado (podés alternar temporalmente con F11).",
+				Location = new Point(20, 152),
+				AutoSize = true,
+				Font = new Font("Segoe UI", 8.5f),
+				ForeColor = Color.Silver
+			};
+
+			Button btnSave = new Button
+			{
+				Text = "Guardar",
+				DialogResult = DialogResult.OK,
+				Location = new Point(244, 202),
+				Size = new Size(88, 34),
+				FlatStyle = FlatStyle.Flat,
+				BackColor = Color.FromArgb(37, 99, 235),
+				ForeColor = Color.White,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+			};
+			btnSave.FlatAppearance.BorderSize = 0;
+
+			Button btnCancel = new Button
+			{
+				Text = "Cancelar",
+				DialogResult = DialogResult.Cancel,
+				Location = new Point(338, 202),
+				Size = new Size(86, 34),
+				FlatStyle = FlatStyle.Flat,
+				BackColor = Color.FromArgb(55, 55, 72),
+				ForeColor = Color.White,
+				Font = new Font("Segoe UI", 9.5f)
+			};
+			btnCancel.FlatAppearance.BorderSize = 0;
+
+			cfgForm.Controls.AddRange(new Control[] { lblUrl, txtUrl, lblTicketType, cmbTicketType, lblHint, btnSave, btnCancel });
+			cfgForm.AcceptButton = btnSave;
+			cfgForm.CancelButton = btnCancel;
+
+			if (cfgForm.ShowDialog(this) == DialogResult.OK)
+			{
+				string newUrl = txtUrl.Text.Trim();
+				bool newDefaultArca = cmbTicketType.SelectedIndex == 1;
+				bool urlChanged = !string.IsNullOrWhiteSpace(newUrl) && newUrl != currentServerUrl;
+
+				if (newDefaultArca != currentDefaultArca)
+				{
+					AppConfig.DefaultRequestElectronicInvoice = newDefaultArca;
+					ApplyInvoiceTypeUI(newDefaultArca);
+				}
+
+				if (urlChanged)
+				{
+					AppConfig.ServerUrl = newUrl;
+					MessageBox.Show("Configuración guardada. La caja se reiniciará para aplicar los cambios del servidor.", "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Asterisk);
+					Application.Restart();
+					Environment.Exit(0);
+				}
+				else if (newDefaultArca != currentDefaultArca)
+				{
+					string modeName = newDefaultArca ? "FACTURA ARCA" : "TICKET INTERNO";
+					ShowAutoCloseMessage($"Tipo predeterminado guardado: {modeName}", "Configuración", 1400);
+				}
 			}
 		};
 		btnSync = new Button
@@ -2480,14 +2599,16 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				}
 				
 				string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInfo);
-				PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl);
-				string confirmationMsg = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber)
-					? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}\nTicket: {_posNumber:D5}-{sale.Id:D8}"
+				bool isFiscalTicket = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
+				PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl, isFiscalTicket);
+				string confirmationMsg = isFiscalTicket
+					? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo!.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}"
 					: $"Venta registrada.\nTicket: {_posNumber:D5}-{sale.Id:D8}";
 				ShowAutoCloseMessage(confirmationMsg, "Caja", 1500);
 				gridItems.Rows.Clear();
 				UpdateArticleImage(null);
 				UpdateTotals();
+				ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
 				modal.DialogResult = DialogResult.OK;
 				modal.Close();
 				if (!sale.RequestElectronicInvoice) { Task.Run(async delegate { try { await _syncWorker.PerformSyncAsync(); } catch { } }); }
@@ -2678,7 +2799,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		}
 	}
 
-	private void PrintTicket(string text, string printerName = "", int copies = 1, string? qrUrl = null)
+	private void PrintTicket(string text, string printerName = "", int copies = 1, string? qrUrl = null, bool printLogoRight = false)
 	{
 		string text2 = text;
 		if (string.IsNullOrEmpty(text2))
@@ -2707,16 +2828,59 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 			{
 				if (e.Graphics != null)
 				{
-					Font font = new Font("Courier New", 8f, FontStyle.Bold);
-					Font fontTotalLabel = new Font("Courier New", 9f, FontStyle.Bold);
-					Font fontTotalPrice = new Font("Courier New", 11f, FontStyle.Bold);
+					using Font font = new Font("Courier New", 8f, FontStyle.Bold);
+					using Font fontTotalLabel = new Font("Courier New", 9f, FontStyle.Bold);
+					using Font fontTotalPrice = new Font("Courier New", 11f, FontStyle.Bold);
 					float x = 0f;
 					float currentY = 0f;
 					float lineWidth = e.Graphics.MeasureString(new string('=', 33), font).Width;
+
+					// Logo del local alineado a la derecha en la cabecera (solo comprobantes ARCA)
+					bool hasHeaderLogo = false;
+					float logoBottom = 0f;
+					float headerTextMaxWidth = lineWidth;
+					if (printLogoRight)
+					{
+						try
+						{
+							string logoPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "images", "logo.png");
+							using Image? logoImg = LoadImageFromFile(logoPath);
+							if (logoImg != null && logoImg.Width > 0 && logoImg.Height > 0)
+							{
+								float maxLogoW = Math.Max(48f, lineWidth * 0.30f);
+								float maxLogoH = 56f;
+								float scale = Math.Min(maxLogoW / logoImg.Width, maxLogoH / logoImg.Height);
+								float logoW = logoImg.Width * scale;
+								float logoH = logoImg.Height * scale;
+								float logoX = x + Math.Max(0f, lineWidth - logoW);
+
+								var prevMode = e.Graphics.InterpolationMode;
+								e.Graphics.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+								e.Graphics.DrawImage(logoImg, logoX, currentY, logoW, logoH);
+								e.Graphics.InterpolationMode = prevMode;
+
+								hasHeaderLogo = true;
+								logoBottom = currentY + logoH;
+								headerTextMaxWidth = Math.Max(60f, lineWidth - logoW - 4f);
+							}
+						}
+						catch { }
+					}
+
+					bool inHeaderSection = hasHeaderLogo;
 					string textToRender = !string.IsNullOrWhiteSpace(qrUrl) ? text2.TrimEnd('\r', '\n') : text2;
 					string[] array = textToRender.Split(new string[3] { "\r\n", "\r", "\n" }, StringSplitOptions.None);
 					foreach (string s2 in array)
 					{
+						if (inHeaderSection && s2.StartsWith("---"))
+						{
+							if (currentY < logoBottom + 4f)
+							{
+								currentY = logoBottom + 4f;
+							}
+							inHeaderSection = false;
+						}
+
 						if (s2.TrimStart().StartsWith("TOTAL DE COMPRA:", StringComparison.OrdinalIgnoreCase))
 						{
 							string labelPart = "TOTAL DE COMPRA:";
@@ -2737,6 +2901,13 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 							e.Graphics.DrawString(pricePart, fontTotalPrice, Brushes.Black, priceX + 0.5f, currentY, new StringFormat());
 
 							currentY += rowH + 2f;
+						}
+						else if (inHeaderSection && currentY < logoBottom)
+						{
+							SizeF measured = e.Graphics.MeasureString(s2, font, new SizeF(headerTextMaxWidth, 1000f));
+							float blockH = Math.Max(font.GetHeight(e.Graphics), measured.Height);
+							e.Graphics.DrawString(s2, font, Brushes.Black, new RectangleF(x, currentY, headerTextMaxWidth, blockH));
+							currentY += blockH;
 						}
 						else
 						{
@@ -2930,7 +3101,8 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				: "\n*** COPIA / REIMPRESION ***";
 
 			string ticketText = GenerateTicketText(sale, caeTexto, fiscalInfo);
-			PrintTicket(ticketText, configuredPrinter, 1, fiscalInfo?.QrUrl);
+			bool isFiscalTicket = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
+			PrintTicket(ticketText, configuredPrinter, 1, fiscalInfo?.QrUrl, isFiscalTicket);
 			ShowAutoCloseMessage("Comprobante enviado a impresora.", "Reimpresión", 1200);
 		}
 		catch (Exception ex)
@@ -2971,28 +3143,33 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		string companyName = GetSetting("CompanyName");
 		string companyCuit = GetSetting("CompanyCuit");
 		string companyAddress = GetSetting("CompanyAddress");
+		string companyPhone = GetSetting("CompanyPhone");
+		string companyEmail = GetSetting("CompanyEmail");
 		string companyTaxCond = GetSetting("CompanyTaxCondition");
 		string companyIIBB = GetSetting("CompanyIIBB");
 		string companyStart = GetSetting("CompanyStartOfActivities");
 
-		if (!string.IsNullOrWhiteSpace(fantasyName))
-		{
-			sb.AppendLine(CenterTicketText(fantasyName.ToUpper(), ticketWidth));
-		}
-		if (!string.IsNullOrWhiteSpace(companyName) && !string.Equals(companyName, fantasyName, StringComparison.OrdinalIgnoreCase))
-		{
-			sb.AppendLine(CenterTicketText(companyName.ToUpper(), ticketWidth));
-		}
-
-		// Datos obligatorios del emisor en comprobantes fiscales ARCA (RG 1415)
 		if (isFiscal)
 		{
+			// Cabecera fiscal ARCA: datos del local a la izquierda (el logo se imprime a la derecha)
+			if (!string.IsNullOrWhiteSpace(fantasyName))
+			{
+				sb.AppendLine(fantasyName.ToUpper());
+			}
+			if (!string.IsNullOrWhiteSpace(companyName) && !string.Equals(companyName, fantasyName, StringComparison.OrdinalIgnoreCase))
+			{
+				sb.AppendLine(companyName.ToUpper());
+			}
 			if (!string.IsNullOrWhiteSpace(companyAddress))
-				sb.AppendLine(CenterTicketText(companyAddress, ticketWidth));
+				sb.AppendLine(companyAddress);
+			if (!string.IsNullOrWhiteSpace(companyPhone))
+				sb.AppendLine($"Tel: {companyPhone}");
+			if (!string.IsNullOrWhiteSpace(companyEmail))
+				sb.AppendLine(companyEmail);
 			if (!string.IsNullOrWhiteSpace(companyCuit))
 				sb.AppendLine($"CUIT: {companyCuit}");
 			if (!string.IsNullOrWhiteSpace(companyTaxCond))
-				sb.AppendLine($"IVA:  {companyTaxCond}");
+				sb.AppendLine($"IVA: {companyTaxCond}");
 			if (!string.IsNullOrWhiteSpace(companyIIBB))
 				sb.AppendLine($"IIBB: {companyIIBB}");
 			if (!string.IsNullOrWhiteSpace(companyStart))
@@ -3003,6 +3180,17 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				sb.AppendLine($"Inicio Act.: {formattedStart}");
 			}
 			sb.AppendLine(sepSingle);
+		}
+		else
+		{
+			if (!string.IsNullOrWhiteSpace(fantasyName))
+			{
+				sb.AppendLine(CenterTicketText(fantasyName.ToUpper(), ticketWidth));
+			}
+			if (!string.IsNullOrWhiteSpace(companyName) && !string.Equals(companyName, fantasyName, StringComparison.OrdinalIgnoreCase))
+			{
+				sb.AppendLine(CenterTicketText(companyName.ToUpper(), ticketWidth));
+			}
 		}
 
 		string docTitle;
@@ -3022,7 +3210,10 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		{
 			sb.AppendLine($"Comp.:   {fiscalInfo!.VoucherNumber}");
 		}
-		sb.AppendLine($"Ticket:  {_posNumber:D5}-{sale.Id:D8}");
+		else
+		{
+			sb.AppendLine($"Ticket:  {_posNumber:D5}-{sale.Id:D8}");
+		}
 
 		string cajeroName = "Cajero";
 		if (!string.IsNullOrEmpty(Text) && Text.Contains("Cajero: "))

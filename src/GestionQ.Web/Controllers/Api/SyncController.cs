@@ -171,6 +171,8 @@ namespace GestionQ.Web.Controllers.Api
                 FantasyName = _config["CompanyInfo:FantasyName"] ?? string.Empty,
                 Cuit = resolvedCuit,
                 Address = _config["CompanyInfo:Address"] ?? string.Empty,
+                Phone = _config["CompanyInfo:Phone"] ?? string.Empty,
+                Email = _config["CompanyInfo:Email"] ?? string.Empty,
                 TaxCondition = _config["CompanyInfo:TaxCondition"] ?? string.Empty,
                 IIBB = _config["CompanyInfo:IIBB"] ?? string.Empty,
                 StartOfActivities = _config["CompanyInfo:StartOfActivities"] ?? string.Empty,

@@ -2332,6 +2332,23 @@ BEGIN
     VALUES (N'20261007172319_AddProfitMarginToPresentations', N'9.0.15');
 END;
 
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261126021707_AddPosTicketNumberToSale'
+)
+BEGIN
+    ALTER TABLE [Sales] ADD [PosTicketNumber] int NULL;
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261126021707_AddPosTicketNumberToSale'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261126021707_AddPosTicketNumberToSale', N'9.0.15');
+END;
+
 COMMIT;
 GO
 

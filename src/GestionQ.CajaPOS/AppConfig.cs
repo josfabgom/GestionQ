@@ -8,6 +8,36 @@ namespace GestionQ.CajaPOS
     {
         private static string ConfigDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GestionQ");
         private static string ConfigFile = Path.Combine(ConfigDir, "server.txt");
+        private static string DefaultTicketTypeFile = Path.Combine(ConfigDir, "default_ticket_type.txt");
+
+        public static bool DefaultRequestElectronicInvoice
+        {
+            get
+            {
+                try
+                {
+                    if (File.Exists(DefaultTicketTypeFile))
+                    {
+                        var val = File.ReadAllText(DefaultTicketTypeFile).Trim();
+                        if (val.Equals("ARCA", StringComparison.OrdinalIgnoreCase) || val.Equals("true", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return true;
+                        }
+                        if (val.Equals("INTERNO", StringComparison.OrdinalIgnoreCase) || val.Equals("false", StringComparison.OrdinalIgnoreCase))
+                        {
+                            return false;
+                        }
+                    }
+                }
+                catch { }
+                return false; // Predeterminado: Ticket Interno
+            }
+            set
+            {
+                if (!Directory.Exists(ConfigDir)) Directory.CreateDirectory(ConfigDir);
+                File.WriteAllText(DefaultTicketTypeFile, value ? "ARCA" : "INTERNO");
+            }
+        }
 
         public static string ServerUrl
         {

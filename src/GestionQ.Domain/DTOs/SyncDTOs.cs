@@ -49,6 +49,8 @@ namespace GestionQ.Domain.DTOs
         public string FantasyName { get; set; } = string.Empty;
         public string Cuit { get; set; } = string.Empty;
         public string Address { get; set; } = string.Empty;
+        public string Phone { get; set; } = string.Empty;
+        public string Email { get; set; } = string.Empty;
         public string TaxCondition { get; set; } = string.Empty;
         public string IIBB { get; set; } = string.Empty;
         public string StartOfActivities { get; set; } = string.Empty;

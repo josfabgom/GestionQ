@@ -22,23 +22,119 @@ namespace GestionQ.CajaPOS
 
         public async Task<PosLoginResponseDto> LoginAsync(string pin, string posIdentifier)
         {
-            try {
+            List<PosUserSyncDto> cachedUsers = new();
+            try
+            {
+                using var db = new LocalDbContext();
+                var usersSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "PosUsers");
+                if (usersSetting != null && !string.IsNullOrEmpty(usersSetting.Value))
+                {
+                    cachedUsers = System.Text.Json.JsonSerializer.Deserialize<List<PosUserSyncDto>>(usersSetting.Value) ?? new();
+                    var localUser = cachedUsers.FirstOrDefault(u => u.Pin == pin);
+                    if (localUser != null)
+                    {
+                        // OFFLINE FIRST: si el PIN existe en la caché local, ingresa al instante sin depender del servidor
+                        return new PosLoginResponseDto
+                        {
+                            Success = true,
+                            UserId = localUser.Id,
+                            UserName = localUser.UserName,
+                            FullName = localUser.FullName
+                        };
+                    }
+                }
+            }
+            catch { }
+
+            try
+            {
                 var request = new PosLoginRequestDto { Pin = pin, PosIdentifier = posIdentifier };
                 var response = await _httpClient.PostAsJsonAsync($"{_serverUrl}/api/posauth/login", request);
                 response.EnsureSuccessStatusCode();
-                return await response.Content.ReadFromJsonAsync<PosLoginResponseDto>() ?? new PosLoginResponseDto { Success = false };
-            } catch {
-                using var db = new LocalDbContext();
-                var usersSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "PosUsers");
-                if (usersSetting != null && !string.IsNullOrEmpty(usersSetting.Value)) {
-                    var users = System.Text.Json.JsonSerializer.Deserialize<List<PosUserSyncDto>>(usersSetting.Value);
-                    var user = users?.FirstOrDefault(u => u.Pin == pin);
-                    if (user != null) {
-                        return new PosLoginResponseDto { Success = true, UserId = user.Id, UserName = user.UserName, FullName = user.FullName };
+                var result = await response.Content.ReadFromJsonAsync<PosLoginResponseDto>() ?? new PosLoginResponseDto { Success = false };
+
+                if (result.Success && !string.IsNullOrWhiteSpace(result.UserId))
+                {
+                    // Guardar/actualizar el usuario en caché local para futuros ingresos sin servidor
+                    try
+                    {
+                        using var db = new LocalDbContext();
+                        var usersSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "PosUsers");
+                        var list = (usersSetting != null && !string.IsNullOrEmpty(usersSetting.Value))
+                            ? (System.Text.Json.JsonSerializer.Deserialize<List<PosUserSyncDto>>(usersSetting.Value) ?? new())
+                            : new List<PosUserSyncDto>();
+
+                        var existing = list.FirstOrDefault(u => u.Id == result.UserId || u.Pin == pin);
+                        if (existing != null)
+                        {
+                            existing.Id = result.UserId;
+                            existing.UserName = result.UserName ?? existing.UserName;
+                            existing.FullName = result.FullName ?? existing.FullName;
+                            existing.Pin = pin;
+                        }
+                        else
+                        {
+                            list.Add(new PosUserSyncDto
+                            {
+                                Id = result.UserId,
+                                UserName = result.UserName ?? "cajero",
+                                FullName = result.FullName ?? "Cajero",
+                                Pin = pin
+                            });
+                        }
+
+                        string serialized = System.Text.Json.JsonSerializer.Serialize(list);
+                        if (usersSetting == null)
+                        {
+                            db.SystemSettings.Add(new GestionQ.Domain.Entities.SystemSetting { Key = "PosUsers", Value = serialized });
+                        }
+                        else
+                        {
+                            usersSetting.Value = serialized;
+                        }
+                        db.SaveChanges();
                     }
+                    catch { }
+                }
+
+                return result;
+            }
+            catch
+            {
+                if (cachedUsers.Any())
+                {
                     return new PosLoginResponseDto { Success = false, ErrorMessage = "PIN incorrecto (Modo Fuera de Línea)." };
                 }
-                return new PosLoginResponseDto { Success = false, ErrorMessage = "Servidor caído y no hay usuarios en caché local. Conéctese a internet al menos una vez." };
+
+                // Modo autónomo si nunca se sincronizó con el servidor y el servidor está apagado
+                if (pin == "1234")
+                {
+                    string fallbackUserId = "local-cashier";
+                    try
+                    {
+                        using var db = new LocalDbContext();
+                        var openReg = db.OfflineCashRegisters.FirstOrDefault(r => r.ClosingDate == null);
+                        if (openReg != null && !string.IsNullOrWhiteSpace(openReg.UserId))
+                        {
+                            fallbackUserId = openReg.UserId;
+                        }
+                    }
+                    catch { }
+
+                    return new PosLoginResponseDto
+                    {
+                        Success = true,
+                        UserId = fallbackUserId,
+                        UserName = "cajero",
+                        FullName = "Cajero Local"
+                    };
+                }
+
+                return new PosLoginResponseDto
+                {
+                    Success = false,
+                    ErrorMessage = "Sin conexión al servidor y sin usuarios en caché. Use PIN local: 1234"
+                };
             }
         }
 
