@@ -76,7 +76,7 @@ namespace GestionQ.Web.Controllers
                 await SaveSetting("Afip_CertificatePassword", vm.CertificatePassword);
             }
 
-            var certsFolder = Path.Combine(_env.ContentRootPath, "Certificados");
+            var certsFolder = ArcaElectronicInvoicingService.GetCertsFolderPath();
             if (!Directory.Exists(certsFolder))
             {
                 Directory.CreateDirectory(certsFolder);
@@ -85,6 +85,11 @@ namespace GestionQ.Web.Controllers
             if (vm.CertificateFile != null)
             {
                 var ext = Path.GetExtension(vm.CertificateFile.FileName).ToLower();
+                if (ext == ".csr" || ext == ".key")
+                {
+                    TempData["ErrorMessage"] = "El archivo de certificado debe ser .crt, .pem o .pfx (no .csr ni .key).";
+                    return RedirectToAction(nameof(Index));
+                }
                 var destPath = Path.Combine(certsFolder, "certificate" + ext);
                 using (var stream = new FileStream(destPath, FileMode.Create))
                 {
@@ -96,6 +101,11 @@ namespace GestionQ.Web.Controllers
             if (vm.PrivateKeyFile != null)
             {
                 var ext = Path.GetExtension(vm.PrivateKeyFile.FileName).ToLower();
+                if (ext == ".crt" || ext == ".csr" || ext == ".cer")
+                {
+                    TempData["ErrorMessage"] = "El archivo de clave privada debe ser .key o .pem (no un certificado .crt ni una solicitud .csr).";
+                    return RedirectToAction(nameof(Index));
+                }
                 var destPath = Path.Combine(certsFolder, "private" + ext);
                 using (var stream = new FileStream(destPath, FileMode.Create))
                 {
@@ -103,6 +113,13 @@ namespace GestionQ.Web.Controllers
                 }
                 await SaveSetting("Afip_PrivateKeyPath", destPath);
             }
+
+            try
+            {
+                var tokenCachePath = Path.Combine(certsFolder, "token_cache.xml");
+                if (System.IO.File.Exists(tokenCachePath)) System.IO.File.Delete(tokenCachePath);
+            }
+            catch { }
 
             await _afipService.GetCertificateStatusAsync(forceRefresh: true);
             TempData["SuccessMessage"] = "Configuración de AFIP guardada correctamente.";

@@ -123,9 +123,24 @@ namespace GestionQ.Web.Services
                 };
             }
 
-            decimal netAmount = 0;
-            decimal vatAmount = 0;
-            decimal exemptAmount = 0;
+            // Agrupar importes brutos por alícuota AFIP válida para cumplir estrictamente AlicIva
+            var grossByAfipRate = new Dictionary<(int AfipId, decimal Rate), decimal>();
+            decimal exemptGross = 0m;
+
+            static (int AfipId, decimal Rate) MapAfipVatRate(decimal ratePercent)
+            {
+                if (ratePercent <= 0m) return (3, 0m);
+                (int id, decimal r)[] known = new[]
+                {
+                    (5, 21.0m),
+                    (4, 10.5m),
+                    (6, 27.0m),
+                    (8, 5.0m),
+                    (9, 2.5m)
+                };
+                var closest = known.OrderBy(k => Math.Abs(k.r - ratePercent)).First();
+                return closest;
+            }
 
             foreach (var item in sale.Items)
             {
@@ -133,35 +148,65 @@ namespace GestionQ.Web.Services
                 if (itemTotal < 0) itemTotal = 0;
                 decimal vatRatePercent = item.Product?.VatRate?.Rate ?? 21.0m;
 
-                if (vatRatePercent == 0)
+                if (vatRatePercent <= 0m)
                 {
-                    exemptAmount += itemTotal;
+                    exemptGross += itemTotal;
                 }
                 else
                 {
-                    decimal net = itemTotal / (1 + (vatRatePercent / 100));
-                    decimal vat = itemTotal - net;
-                    netAmount += net;
-                    vatAmount += vat;
+                    var key = MapAfipVatRate(vatRatePercent);
+                    if (!grossByAfipRate.ContainsKey(key)) grossByAfipRate[key] = 0m;
+                    grossByAfipRate[key] += itemTotal;
                 }
             }
 
-            // Ajustar si hubo descuento general/pago para que la suma coincida con TotalAmount
-            decimal calculatedTotal = Math.Round(netAmount + vatAmount + exemptAmount, 2);
+            decimal rawTotal = exemptGross + grossByAfipRate.Values.Sum();
             decimal targetTotal = Math.Round(sale.TotalAmount, 2);
-            if (calculatedTotal > 0 && Math.Abs(calculatedTotal - targetTotal) > 0.01m)
+            decimal scale = (rawTotal > 0m && Math.Abs(Math.Round(rawTotal, 2) - targetTotal) > 0.00m)
+                ? (targetTotal / rawTotal)
+                : 1m;
+
+            var vatDetails = new List<ElectronicInvoiceVatDetail>();
+            decimal exemptAmount = Math.Round(exemptGross * scale, 2);
+
+            foreach (var kv in grossByAfipRate)
             {
-                decimal ratio = targetTotal / calculatedTotal;
-                netAmount = Math.Round(netAmount * ratio, 2);
-                exemptAmount = Math.Round(exemptAmount * ratio, 2);
-                vatAmount = Math.Round(targetTotal - netAmount - exemptAmount, 2);
+                decimal scaledGross = Math.Round(kv.Value * scale, 2);
+                if (scaledGross <= 0m) continue;
+                decimal baseImp = Math.Round(scaledGross / (1m + (kv.Key.Rate / 100m)), 2);
+                decimal vatImp = Math.Round(scaledGross - baseImp, 2);
+                vatDetails.Add(new ElectronicInvoiceVatDetail
+                {
+                    AfipId = kv.Key.AfipId,
+                    Rate = kv.Key.Rate,
+                    BaseImp = baseImp,
+                    Importe = vatImp
+                });
             }
-            else
+
+            decimal netAmount = Math.Round(vatDetails.Sum(v => v.BaseImp), 2);
+            decimal vatAmount = Math.Round(vatDetails.Sum(v => v.Importe), 2);
+
+            // Ajustar diferencia de centavos por redondeo entre buckets para que ImpTotal == ImpNeto + ImpIVA + ImpOpEx
+            decimal sumCheck = Math.Round(netAmount + vatAmount + exemptAmount, 2);
+            decimal diff = Math.Round(targetTotal - sumCheck, 2);
+            if (diff != 0m)
             {
-                netAmount = Math.Round(netAmount, 2);
-                vatAmount = Math.Round(vatAmount, 2);
-                exemptAmount = Math.Round(exemptAmount, 2);
+                if (vatDetails.Count > 0)
+                {
+                    var largest = vatDetails.OrderByDescending(v => v.BaseImp).First();
+                    decimal adjustedGross = Math.Round(largest.BaseImp + largest.Importe + diff, 2);
+                    largest.BaseImp = Math.Round(adjustedGross / (1m + (largest.Rate / 100m)), 2);
+                    largest.Importe = Math.Round(adjustedGross - largest.BaseImp, 2);
+                    netAmount = Math.Round(vatDetails.Sum(v => v.BaseImp), 2);
+                    vatAmount = Math.Round(vatDetails.Sum(v => v.Importe), 2);
+                }
+                else
+                {
+                    exemptAmount = Math.Round(exemptAmount + diff, 2);
+                }
             }
+            targetTotal = Math.Round(netAmount + vatAmount + exemptAmount, 2);
 
             int defaultInvoiceTypeCode = 6; // Factura B
             int defaultCondicionIvaReceptor = 5; // Consumidor Final
@@ -243,6 +288,7 @@ namespace GestionQ.Web.Services
                 VatAmount = vatAmount,
                 ExemptAmount = exemptAmount,
                 TotalAmount = targetTotal,
+                VatDetails = vatDetails,
                 CanMisMonExt = false,
                 CondicionIVAReceptorId = defaultCondicionIvaReceptor
             };
@@ -318,7 +364,7 @@ namespace GestionQ.Web.Services
             }
 
             var errors = string.Join("; ", serviceResponse.Errors);
-            if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("InternalServerError") || errors.Contains("/wsfev1"))
+            if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("ServiceUnavailable") || errors.Contains("BadGateway") || errors.Contains("GatewayTimeout"))
             {
                 return new ArcaAutoInvoiceResult
                 {

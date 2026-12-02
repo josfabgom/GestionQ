@@ -471,7 +471,7 @@ namespace GestionQ.Web.Controllers
                             CAEExpirationDate = afipResponse.Success ? afipResponse.CAEExpirationDate : DateTime.MinValue,
                             ErrorMessage = afipResponse.Success 
                                 ? $"Nota de Crédito para Venta #{sale.FormattedTicketNumber}" 
-                                : (string.Join(", ", afipResponse.Errors).Contains("ORA-01034") || string.Join(", ", afipResponse.Errors).Contains("ORA-27101") || string.Join(", ", afipResponse.Errors).Contains("InternalServerError") || string.Join(", ", afipResponse.Errors).Contains("/wsfev1")
+                                : (string.Join(", ", afipResponse.Errors).Contains("ORA-01034") || string.Join(", ", afipResponse.Errors).Contains("ORA-27101") || string.Join(", ", afipResponse.Errors).Contains("ServiceUnavailable") || string.Join(", ", afipResponse.Errors).Contains("BadGateway") || string.Join(", ", afipResponse.Errors).Contains("GatewayTimeout")
                                     ? "No se puede conectar con ARCA (Problema técnico en sus servidores)."
                                     : string.Join(", ", afipResponse.Errors)),
                             CondicionIVAReceptorId = sale.ElectronicInvoice.CondicionIVAReceptorId
@@ -548,7 +548,7 @@ namespace GestionQ.Web.Controllers
 
             var response = await _electronicInvoicingService.RequestCAEAsync(request);
                 var errors = string.Join(" | ", response.Errors);
-                if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("InternalServerError") || errors.Contains("/wsfev1"))
+                if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("ServiceUnavailable") || errors.Contains("BadGateway") || errors.Contains("GatewayTimeout"))
                 {
                     errors = "No se puede conectar con ARCA (Problema técnico en sus servidores).";
                 }

@@ -2471,153 +2471,230 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				}
 			};
 
+			bool isProcessingSale = false;
+			string originalConfirmText = button.Text;
+
+			Action restoreModalAfterCancelOrError = () =>
+			{
+				isProcessingSale = false;
+				modal.Cursor = Cursors.Default;
+				button.Text = originalConfirmText;
+				btnAddPayment.Enabled = true;
+				localCmbPaymentMethod.Enabled = true;
+				txtPagaCon.Enabled = true;
+				pnlQuickCash.Enabled = true;
+				updateModalUI();
+			};
+
 			button.Click += async delegate
 			{
-				sale.TotalAmount = Math.Max(0m, total - sale.PaymentDiscountAmount);
-				sale.DiscountAmount = (num - total) + sale.PaymentDiscountAmount;
+				if (isProcessingSale || sale.Id > 0) return;
+				isProcessingSale = true;
+				button.Enabled = false;
+				btnAddPayment.Enabled = false;
+				btnRemovePayment.Enabled = false;
+				localCmbPaymentMethod.Enabled = false;
+				txtPagaCon.Enabled = false;
+				pnlQuickCash.Enabled = false;
+				button.Text = "⏳ PROCESANDO VENTA...";
+				modal.Cursor = Cursors.WaitCursor;
 
-				// Validación automática de tope ARCA para Consumidor Final sin identificar
-				if (sale.RequestElectronicInvoice)
+				try
 				{
-					using (LocalDbContext checkDb = new LocalDbContext())
+					sale.TotalAmount = Math.Max(0m, total - sale.PaymentDiscountAmount);
+					sale.DiscountAmount = (num - total) + sale.PaymentDiscountAmount;
+
+					// Validación automática de tope ARCA para Consumidor Final sin identificar
+					if (sale.RequestElectronicInvoice)
 					{
-						var thresholdSetting = checkDb.SystemSettings.FirstOrDefault(s => s.Key == "Afip_ConsumerFinalDniThreshold");
-						decimal dniThreshold = 0m;
-						if (thresholdSetting != null)
+						using (LocalDbContext checkDb = new LocalDbContext())
 						{
-							decimal.TryParse(thresholdSetting.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dniThreshold);
-						}
-
-						if (dniThreshold > 0m && sale.TotalAmount >= dniThreshold)
-						{
-							Customer? existingCust = sale.CustomerId.HasValue
-								? checkDb.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value)
-								: null;
-
-							bool hasDoc = existingCust != null
-								&& (!string.IsNullOrWhiteSpace(existingCust.Dni) || !string.IsNullOrWhiteSpace(existingCust.Cuit));
-
-							if (!hasDoc)
+							var thresholdSetting = checkDb.SystemSettings.FirstOrDefault(s => s.Key == "Afip_ConsumerFinalDniThreshold");
+							decimal dniThreshold = 0m;
+							if (thresholdSetting != null)
 							{
-								var docPrompt = PromptConsumerFinalDocument(sale.TotalAmount, dniThreshold);
-								if (docPrompt == null)
-								{
-									return; // El cajero canceló
-								}
+								decimal.TryParse(thresholdSetting.Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out dniThreshold);
+							}
 
-								string cleanDoc = docPrompt.Value.Document;
-								string custName = string.IsNullOrWhiteSpace(docPrompt.Value.Name) ? "Consumidor Final" : docPrompt.Value.Name.Trim();
-								var matchedCust = checkDb.Customers.FirstOrDefault(c => c.Dni == cleanDoc || c.Cuit == cleanDoc);
-								if (matchedCust == null)
+							if (dniThreshold > 0m && sale.TotalAmount >= dniThreshold)
+							{
+								Customer? existingCust = sale.CustomerId.HasValue
+									? checkDb.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value)
+									: null;
+
+								bool hasDoc = existingCust != null
+									&& (!string.IsNullOrWhiteSpace(existingCust.Dni) || !string.IsNullOrWhiteSpace(existingCust.Cuit));
+
+								if (!hasDoc)
 								{
-									matchedCust = new Customer
+									var docPrompt = PromptConsumerFinalDocument(sale.TotalAmount, dniThreshold);
+									if (docPrompt == null)
 									{
-										Name = custName,
-										Dni = cleanDoc.Length == 11 ? null : cleanDoc,
-										Cuit = cleanDoc.Length == 11 ? cleanDoc : null,
-										IsActive = true
-									};
-									checkDb.Customers.Add(matchedCust);
-									checkDb.Entry(matchedCust).Property("IsSynced").CurrentValue = false;
-									await checkDb.SaveChangesAsync();
+										restoreModalAfterCancelOrError();
+										return; // El cajero canceló
+									}
+
+									string cleanDoc = docPrompt.Value.Document;
+									string custName = string.IsNullOrWhiteSpace(docPrompt.Value.Name) ? "Consumidor Final" : docPrompt.Value.Name.Trim();
+									var matchedCust = checkDb.Customers.FirstOrDefault(c => c.Dni == cleanDoc || c.Cuit == cleanDoc);
+									if (matchedCust == null)
+									{
+										matchedCust = new Customer
+										{
+											Name = custName,
+											Dni = cleanDoc.Length == 11 ? null : cleanDoc,
+											Cuit = cleanDoc.Length == 11 ? cleanDoc : null,
+											IsActive = true
+										};
+										checkDb.Customers.Add(matchedCust);
+										checkDb.Entry(matchedCust).Property("IsSynced").CurrentValue = false;
+										await checkDb.SaveChangesAsync();
+									}
+									sale.CustomerId = matchedCust.Id;
 								}
-								sale.CustomerId = matchedCust.Id;
 							}
 						}
 					}
-				}
-				
-				string configuredPrinter = "";
-				using (LocalDbContext context = new LocalDbContext())
-				{
-					context.Sales.Add(sale);
-					await context.SaveChangesAsync();
-					var pSetting = context.SystemSettings.FirstOrDefault(s => s.Key == "TicketPrinter");
-					if (pSetting != null) configuredPrinter = pSetting.Value;
-				}
-				
-				string caeTextoAdicional = "";
-				FiscalTicketInfo? fiscalInfo = null;
-				if (sale.RequestElectronicInvoice)
-				{
-					try
+					
+					string configuredPrinter = "";
+					using (LocalDbContext context = new LocalDbContext())
 					{
-						await _syncWorker.PerformSyncAsync();
-						using (var httpClient = new System.Net.Http.HttpClient())
+						if (sale.Id == 0)
 						{
-							httpClient.Timeout = TimeSpan.FromSeconds(20);
-							var res = await httpClient.PostAsync(AppConfig.ServerUrl + "/api/invoice/quick/" + sale.GlobalId, null);
-							var jsonStr = await res.Content.ReadAsStringAsync();
-							if (res.IsSuccessStatusCode)
+							context.Sales.Add(sale);
+							await context.SaveChangesAsync();
+						}
+						var pSetting = context.SystemSettings.FirstOrDefault(s => s.Key == "TicketPrinter");
+						if (pSetting != null) configuredPrinter = pSetting.Value;
+					}
+					
+					string caeTextoAdicional = "";
+					FiscalTicketInfo? fiscalInfo = null;
+					if (sale.RequestElectronicInvoice)
+					{
+						try
+						{
+							await _syncWorker.PerformSyncAsync();
+							using (var httpClient = new System.Net.Http.HttpClient())
 							{
-								try 
+								httpClient.Timeout = TimeSpan.FromSeconds(20);
+								var res = await httpClient.PostAsync(AppConfig.ServerUrl + "/api/invoice/quick/" + sale.GlobalId, null);
+								var jsonStr = await res.Content.ReadAsStringAsync();
+								if (res.IsSuccessStatusCode)
 								{
-									using (var doc = System.Text.Json.JsonDocument.Parse(jsonStr))
+									try 
 									{
-										var root = doc.RootElement;
-										bool isSuccess = root.TryGetProperty("success", out var successProp) && successProp.GetBoolean();
-										if (isSuccess)
+										using (var doc = System.Text.Json.JsonDocument.Parse(jsonStr))
 										{
-											string cae = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "";
-											string caeExp = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "";
-											if (string.IsNullOrWhiteSpace(caeExp))
+											var root = doc.RootElement;
+											bool isSuccess = root.TryGetProperty("success", out var successProp) && successProp.GetBoolean();
+											if (isSuccess)
 											{
-												caeExp = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
+												string cae = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "";
+												string caeExp = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "";
+												if (string.IsNullOrWhiteSpace(caeExp))
+												{
+													caeExp = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
+												}
+												fiscalInfo = new FiscalTicketInfo
+												{
+													CAE = cae,
+													CAEExpiration = caeExp,
+													VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
+													InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
+													InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
+													CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
+													DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
+													DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
+													NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
+													VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
+													ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
+													QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
+												};
+												caeTextoAdicional = $"\nCAE: {cae}\nVto CAE: {caeExp}\n[Comprobante Autorizado ARCA]";
+												SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
 											}
-											fiscalInfo = new FiscalTicketInfo
+											else
 											{
-												CAE = cae,
-												CAEExpiration = caeExp,
-												VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
-												InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
-												InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
-												CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
-												DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
-												DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
-												NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
-												VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
-												ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
-												QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
-											};
-											caeTextoAdicional = $"\nCAE: {cae}\nVto CAE: {caeExp}\n[Comprobante Autorizado ARCA]";
-											SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
-										}
-										else
-										{
-											string errorMsg = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() : "Error desconocido.";
-											MessageBox.Show("Fallo factura:\n" + errorMsg, "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-											caeTextoAdicional = "\n** ERROR AL FACTURAR **";
+												string errorMsg = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() : "Error desconocido.";
+												MessageBox.Show("Fallo factura:\n" + errorMsg, "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+												caeTextoAdicional = "\n** ERROR AL FACTURAR **";
+											}
 										}
 									}
+									catch { caeTextoAdicional = "\n** ERROR DE RESPUESTA AFIP **"; }
 								}
-								catch { caeTextoAdicional = "\n** ERROR DE RESPUESTA AFIP **"; }
+								else { caeTextoAdicional = "\n** ERROR AL FACTURAR **"; }
 							}
-							else { caeTextoAdicional = "\n** ERROR AL FACTURAR **"; }
 						}
+						catch { caeTextoAdicional = "\nCAE EN TRAMITE (Offline)"; }
 					}
-					catch { caeTextoAdicional = "\nCAE EN TRAMITE (Offline)"; }
+					
+					string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInfo);
+					bool isFiscalTicket = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
+					PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl, isFiscalTicket);
+					string confirmationMsg = isFiscalTicket
+						? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo!.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}"
+						: $"Venta registrada.\nTicket: {_posNumber:D5}-{sale.Id:D8}";
+					ShowAutoCloseMessage(confirmationMsg, "Caja", 1500);
+					gridItems.Rows.Clear();
+					UpdateArticleImage(null);
+					UpdateTotals();
+					ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
+					isProcessingSale = false;
+					modal.Cursor = Cursors.Default;
+					modal.DialogResult = DialogResult.OK;
+					modal.Close();
+					if (!sale.RequestElectronicInvoice) { Task.Run(async delegate { try { await _syncWorker.PerformSyncAsync(); } catch { } }); }
 				}
-				
-				string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInfo);
-				bool isFiscalTicket = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
-				PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl, isFiscalTicket);
-				string confirmationMsg = isFiscalTicket
-					? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo!.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}"
-					: $"Venta registrada.\nTicket: {_posNumber:D5}-{sale.Id:D8}";
-				ShowAutoCloseMessage(confirmationMsg, "Caja", 1500);
-				gridItems.Rows.Clear();
-				UpdateArticleImage(null);
-				UpdateTotals();
-				ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
-				modal.DialogResult = DialogResult.OK;
-				modal.Close();
-				if (!sale.RequestElectronicInvoice) { Task.Run(async delegate { try { await _syncWorker.PerformSyncAsync(); } catch { } }); }
+				catch (Exception ex)
+				{
+					string detail = ex.InnerException != null ? ex.InnerException.Message : ex.Message;
+					if (sale.Id > 0)
+					{
+						MessageBox.Show(
+							$"La venta #{sale.Id} fue registrada, pero ocurrió un error posterior:\n{detail}",
+							"Aviso",
+							MessageBoxButtons.OK,
+							MessageBoxIcon.Warning);
+						gridItems.Rows.Clear();
+						UpdateArticleImage(null);
+						UpdateTotals();
+						ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
+						isProcessingSale = false;
+						modal.Cursor = Cursors.Default;
+						modal.DialogResult = DialogResult.OK;
+						modal.Close();
+					}
+					else
+					{
+						MessageBox.Show(
+							$"No se pudo registrar la venta:\n{detail}",
+							"Error al Finalizar Venta",
+							MessageBoxButtons.OK,
+							MessageBoxIcon.Error);
+						restoreModalAfterCancelOrError();
+					}
+				}
 			};
 			
 			// === GLOBAL KEYBOARD NAVIGATION ===
+			modal.FormClosing += (s, ev) =>
+			{
+				if (isProcessingSale && modal.DialogResult != DialogResult.OK)
+				{
+					ev.Cancel = true;
+				}
+			};
 			modal.KeyPreview = true;
 			modal.KeyDown += (s, ev) => 
 			{
+			    if (isProcessingSale)
+			    {
+			        ev.Handled = true;
+			        ev.SuppressKeyPress = true;
+			        return;
+			    }
 			    if (ev.KeyCode == Keys.Escape) 
 			    {
 			        modal.Close();

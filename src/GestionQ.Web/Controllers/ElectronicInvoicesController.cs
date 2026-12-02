@@ -347,7 +347,7 @@ namespace GestionQ.Web.Controllers
         // GET: ElectronicInvoices/Certificates
         public IActionResult Certificates()
         {
-            var certsFolder = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Certificados");
+            var certsFolder = GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath();
             var keyPath = System.IO.Path.Combine(certsFolder, "private.key");
             var crtPath = System.IO.Path.Combine(certsFolder, "certificate.crt");
             var csrPath = System.IO.Path.Combine(certsFolder, "request.csr");
@@ -413,6 +413,12 @@ namespace GestionQ.Web.Controllers
             }
 
             await _context.SaveChangesAsync();
+            try
+            {
+                var tokenCachePath = System.IO.Path.Combine(GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath(), "token_cache.xml");
+                if (System.IO.File.Exists(tokenCachePath)) System.IO.File.Delete(tokenCachePath);
+            }
+            catch { }
             TempData["SuccessMessage"] = "Configuración de AFIP guardada correctamente.";
             return RedirectToAction(nameof(Certificates));
         }
@@ -438,7 +444,7 @@ namespace GestionQ.Web.Controllers
 
             try
             {
-                var certsFolder = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Certificados");
+                var certsFolder = GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath();
                 if (!System.IO.Directory.Exists(certsFolder))
                 {
                     System.IO.Directory.CreateDirectory(certsFolder);
@@ -485,7 +491,7 @@ namespace GestionQ.Web.Controllers
         // GET: ElectronicInvoices/DownloadCsr
         public IActionResult DownloadCsr()
         {
-            var certsFolder = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Certificados");
+            var certsFolder = GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath();
             var csrPath = System.IO.Path.Combine(certsFolder, "request.csr");
 
             if (!System.IO.File.Exists(csrPath))
@@ -511,7 +517,7 @@ namespace GestionQ.Web.Controllers
 
             try
             {
-                var certsFolder = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Certificados");
+                var certsFolder = GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath();
                 if (!System.IO.Directory.Exists(certsFolder))
                 {
                     System.IO.Directory.CreateDirectory(certsFolder);
@@ -527,6 +533,22 @@ namespace GestionQ.Web.Controllers
                 // Verify the uploaded certificate structure
                 using (var cert = new System.Security.Cryptography.X509Certificates.X509Certificate2(crtPath))
                 {
+                    var keyPath = System.IO.Path.Combine(certsFolder, "private.key");
+                    var certPathSetting = _context.SystemSettings.FirstOrDefault(s => s.Key == "Afip_CertificatePath");
+                    if (certPathSetting == null) _context.SystemSettings.Add(new GestionQ.Domain.Entities.SystemSetting { Key = "Afip_CertificatePath", Value = crtPath });
+                    else certPathSetting.Value = crtPath;
+
+                    if (System.IO.File.Exists(keyPath))
+                    {
+                        var keyPathSetting = _context.SystemSettings.FirstOrDefault(s => s.Key == "Afip_PrivateKeyPath");
+                        if (keyPathSetting == null) _context.SystemSettings.Add(new GestionQ.Domain.Entities.SystemSetting { Key = "Afip_PrivateKeyPath", Value = keyPath });
+                        else keyPathSetting.Value = keyPath;
+                    }
+                    await _context.SaveChangesAsync();
+
+                    var tokenCachePath = System.IO.Path.Combine(certsFolder, "token_cache.xml");
+                    if (System.IO.File.Exists(tokenCachePath)) System.IO.File.Delete(tokenCachePath);
+
                     TempData["SuccessMessage"] = $"Certificado AFIP cargado con éxito. Emitido para: {cert.Subject}. Vence el {cert.NotAfter:dd/MM/yyyy}.";
                 }
 
@@ -546,7 +568,7 @@ namespace GestionQ.Web.Controllers
         {
             try
             {
-                var certsFolder = System.IO.Path.Combine(System.IO.Directory.GetCurrentDirectory(), "Certificados");
+                var certsFolder = GestionQ.Infrastructure.Services.ArcaElectronicInvoicingService.GetCertsFolderPath();
                 var keyPath = System.IO.Path.Combine(certsFolder, "private.key");
                 var crtPath = System.IO.Path.Combine(certsFolder, "certificate.crt");
                 var csrPath = System.IO.Path.Combine(certsFolder, "request.csr");
@@ -554,6 +576,15 @@ namespace GestionQ.Web.Controllers
                 if (System.IO.File.Exists(keyPath)) System.IO.File.Delete(keyPath);
                 if (System.IO.File.Exists(crtPath)) System.IO.File.Delete(crtPath);
                 if (System.IO.File.Exists(csrPath)) System.IO.File.Delete(csrPath);
+                var tokenCachePath = System.IO.Path.Combine(certsFolder, "token_cache.xml");
+                if (System.IO.File.Exists(tokenCachePath)) System.IO.File.Delete(tokenCachePath);
+
+                var stalePaths = _context.SystemSettings.Where(s => s.Key == "Afip_CertificatePath" || s.Key == "Afip_PrivateKeyPath").ToList();
+                if (stalePaths.Any())
+                {
+                    _context.SystemSettings.RemoveRange(stalePaths);
+                    _context.SaveChanges();
+                }
 
                 TempData["SuccessMessage"] = "Las credenciales y solicitudes locales han sido eliminadas.";
                 return RedirectToAction(nameof(Certificates));
@@ -1084,7 +1115,7 @@ namespace GestionQ.Web.Controllers
                     else
                     {
                         var errors = string.Join(", ", serviceResponse.Errors);
-                        if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("InternalServerError") || errors.Contains("/wsfev1"))
+                        if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("ServiceUnavailable") || errors.Contains("BadGateway") || errors.Contains("GatewayTimeout"))
                         {
                             errors = "No se puede conectar con ARCA (Problema técnico en sus servidores).";
                         }
@@ -1094,7 +1125,7 @@ namespace GestionQ.Web.Controllers
                 catch (Exception ex)
                 {
                     var msg = ex.Message;
-                    if (msg.Contains("ORA-01034") || msg.Contains("ORA-27101") || msg.Contains("InternalServerError") || msg.Contains("/wsfev1"))
+                    if (msg.Contains("ORA-01034") || msg.Contains("ORA-27101") || msg.Contains("ServiceUnavailable") || msg.Contains("BadGateway") || msg.Contains("GatewayTimeout"))
                     {
                         msg = "No se puede conectar con ARCA (Problema técnico en sus servidores).";
                     }
@@ -1274,7 +1305,7 @@ namespace GestionQ.Web.Controllers
                 }
                 catch (Exception ex)
                 {
-                    bool isArcaDown = ex.Message.Contains("ORA-01034") || ex.Message.Contains("ORA-27101") || ex.Message.Contains("InternalServerError") || ex.Message.Contains("/wsfev1");
+                    bool isArcaDown = ex.Message.Contains("ORA-01034") || ex.Message.Contains("ORA-27101") || ex.Message.Contains("ServiceUnavailable") || ex.Message.Contains("BadGateway") || ex.Message.Contains("GatewayTimeout");
                     
                     string errorMessage = isArcaDown 
                         ? "No se puede conectar con ARCA. Sus servidores están experimentando problemas técnicos." 

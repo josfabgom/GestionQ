@@ -36,6 +36,7 @@ namespace GestionQ.Infrastructure.Services
 
         private static string _cachedToken;
         private static string _cachedSign;
+        private static string _cachedTokenKey;
         private static DateTime _tokenExpiration = DateTime.MinValue;
 
         // Lock por (PtoVta, CbteTipo) para evitar colisiones de FECompUltimoAutorizado + 1 en pedidos concurrentes
@@ -51,6 +52,11 @@ namespace GestionQ.Infrastructure.Services
 
         private readonly IServiceProvider _serviceProvider;
         private readonly IConfiguration _configuration;
+
+        public static string GetCertsFolderPath()
+        {
+            return Path.Combine(AppContext.BaseDirectory, "Certificados");
+        }
 
         public ArcaElectronicInvoicingService(ILogger<ArcaElectronicInvoicingService> logger, HttpClient httpClient, IConfiguration configuration, IServiceProvider serviceProvider)
         {
@@ -118,7 +124,15 @@ namespace GestionQ.Infrastructure.Services
                 {
                     _logger.LogError($"AFIP Error. Status: {httpResponse.StatusCode}. Content: {responseXml}");
                     response.Success = false;
-                    response.Errors.Add("Error de conexión con ARCA. Código HTTP: " + httpResponse.StatusCode);
+                    string soapFault = ExtractSoapFault(responseXml);
+                    if (!string.IsNullOrWhiteSpace(soapFault))
+                    {
+                        response.Errors.Add($"ARCA WSFE: {soapFault}");
+                    }
+                    else
+                    {
+                        response.Errors.Add($"Error de conexión con ARCA. Código HTTP: {(int)httpResponse.StatusCode} ({httpResponse.StatusCode})");
+                    }
                     return response;
                 }
 
@@ -149,17 +163,20 @@ namespace GestionQ.Infrastructure.Services
             try
             {
                 await LoadSettingsAsync();
-                if (string.IsNullOrWhiteSpace(_certPath) || !File.Exists(_certPath))
+                string effectiveCertPath = string.IsNullOrWhiteSpace(_certPath)
+                    ? Path.Combine(GetCertsFolderPath(), "certificate.crt")
+                    : _certPath;
+                if (string.IsNullOrWhiteSpace(effectiveCertPath) || !File.Exists(effectiveCertPath))
                 {
                     status.IsConfigured = false;
                 }
                 else
                 {
                     status.IsConfigured = true;
-                    status.FileName = Path.GetFileName(_certPath);
-                    X509Certificate2 cert = _certPath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase)
-                        ? new X509Certificate2(_certPath, _certPassword ?? string.Empty, X509KeyStorageFlags.EphemeralKeySet)
-                        : new X509Certificate2(_certPath);
+                    status.FileName = Path.GetFileName(effectiveCertPath);
+                    X509Certificate2 cert = effectiveCertPath.EndsWith(".pfx", StringComparison.OrdinalIgnoreCase)
+                        ? new X509Certificate2(effectiveCertPath, _certPassword ?? string.Empty, X509KeyStorageFlags.EphemeralKeySet)
+                        : new X509Certificate2(effectiveCertPath);
 
                     using (cert)
                     {
@@ -235,7 +252,7 @@ namespace GestionQ.Infrastructure.Services
 
         private async Task<(string Token, string Sign)> AuthenticateServiceAsync(string serviceName)
         {
-            var certsFolder = Path.Combine(Directory.GetCurrentDirectory(), "Certificados");
+            var certsFolder = GetCertsFolderPath();
             var keyPath = string.IsNullOrEmpty(_keyPath) ? Path.Combine(certsFolder, "private.key") : _keyPath;
             var crtPath = string.IsNullOrEmpty(_certPath) ? Path.Combine(certsFolder, "certificate.crt") : _certPath;
 
@@ -461,7 +478,12 @@ namespace GestionQ.Infrastructure.Services
 
             if (!httpResponse.IsSuccessStatusCode)
             {
-                throw new Exception($"AFIP Error FECompUltimoAutorizado. HTTP {httpResponse.StatusCode}: {responseXml}");
+                string soapFault = ExtractSoapFault(responseXml);
+                if (!string.IsNullOrWhiteSpace(soapFault))
+                {
+                    throw new Exception($"ARCA FECompUltimoAutorizado: {soapFault}");
+                }
+                throw new Exception($"AFIP Error FECompUltimoAutorizado. HTTP {(int)httpResponse.StatusCode} ({httpResponse.StatusCode}): {responseXml}");
             }
 
             var doc = XDocument.Parse(responseXml);
@@ -537,26 +559,29 @@ namespace GestionQ.Infrastructure.Services
 
         private async Task EnsureAuthenticatedAsync()
         {
-            var certsFolder = Path.Combine(Directory.GetCurrentDirectory(), "Certificados");
+            var certsFolder = GetCertsFolderPath();
             var tokenCachePath = Path.Combine(certsFolder, "token_cache.xml");
+            string currentTokenKey = $"{_wsaaUrl}|{_cuit}";
 
-            // 1. Check memory cache
-            if (!string.IsNullOrEmpty(_cachedToken) && !string.IsNullOrEmpty(_cachedSign) && DateTime.Now < _tokenExpiration)
+            // 1. Check memory cache (only if same environment + CUIT)
+            if (!string.IsNullOrEmpty(_cachedToken) && !string.IsNullOrEmpty(_cachedSign) && _cachedTokenKey == currentTokenKey && DateTime.Now < _tokenExpiration)
             {
                 return; // Valid token
             }
 
-            // 2. Check file cache
+            // 2. Check file cache (only if same environment + CUIT)
             if (File.Exists(tokenCachePath))
             {
                 try
                 {
                     var cacheDoc = XDocument.Load(tokenCachePath);
                     var expStr = cacheDoc.Root.Element("Expiration")?.Value;
-                    if (DateTime.TryParse(expStr, out DateTime expDate) && DateTime.Now < expDate)
+                    var cachedKey = cacheDoc.Root.Element("CacheKey")?.Value;
+                    if (cachedKey == currentTokenKey && DateTime.TryParse(expStr, out DateTime expDate) && DateTime.Now < expDate)
                     {
                         _cachedToken = cacheDoc.Root.Element("Token")?.Value;
                         _cachedSign = cacheDoc.Root.Element("Sign")?.Value;
+                        _cachedTokenKey = currentTokenKey;
                         _tokenExpiration = expDate;
                         return; // Valid token from file
                     }
@@ -640,7 +665,16 @@ namespace GestionQ.Infrastructure.Services
 
             if (!httpResponse.IsSuccessStatusCode)
             {
-                throw new Exception($"Error de Autenticación AFIP (WSAA). HTTP {httpResponse.StatusCode}: {responseXml}");
+                string soapFault = ExtractSoapFault(responseXml);
+                if (!string.IsNullOrWhiteSpace(soapFault))
+                {
+                    if (soapFault.Contains("alreadyAuthenticated", StringComparison.OrdinalIgnoreCase) || soapFault.Contains("ya posee un TA", StringComparison.OrdinalIgnoreCase))
+                    {
+                        throw new Exception($"ARCA WSAA: {soapFault}. Espere unos minutos a que venza el ticket anterior o verifique que el servidor tenga permisos de escritura en la carpeta Certificados.");
+                    }
+                    throw new Exception($"ARCA WSAA: {soapFault}");
+                }
+                throw new Exception($"Error de Autenticación AFIP (WSAA). HTTP {(int)httpResponse.StatusCode} ({httpResponse.StatusCode}): {responseXml}");
             }
 
             // 5. Parse Token and Sign
@@ -659,14 +693,17 @@ namespace GestionQ.Infrastructure.Services
 
             _cachedToken = token;
             _cachedSign = sign;
+            _cachedTokenKey = currentTokenKey;
             _tokenExpiration = DateTime.Now.AddHours(11); // Safe buffer
 
             try
             {
+                Directory.CreateDirectory(certsFolder);
                 var docToSave = new XDocument(
                     new XElement("Ticket",
                         new XElement("Token", token),
                         new XElement("Sign", sign),
+                        new XElement("CacheKey", currentTokenKey),
                         new XElement("Expiration", _tokenExpiration.ToString("o"))
                     )
                 );
@@ -675,41 +712,99 @@ namespace GestionQ.Infrastructure.Services
             catch { /* Ignore if cannot save */ }
         }
 
+        private static string ExtractSoapFault(string xml)
+        {
+            if (string.IsNullOrWhiteSpace(xml)) return string.Empty;
+            try
+            {
+                var doc = XDocument.Parse(xml);
+                var faultCode = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "faultcode")?.Value?.Trim();
+                var faultString = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "faultstring")?.Value?.Trim();
+                if (!string.IsNullOrWhiteSpace(faultString))
+                {
+                    return !string.IsNullOrWhiteSpace(faultCode) ? $"[{faultCode}] {faultString}" : faultString;
+                }
+            }
+            catch { }
+            return string.Empty;
+        }
+
         private string BuildFECAESolicitarEnvelope(ElectronicInvoiceRequest req, int voucherNumber, string token, string sign, string cuit)
         {
             string fechaCbte = DateTime.Now.ToString("yyyyMMdd");
 
-            decimal netAmount = req.NetAmount;
-            decimal vatAmount = req.VatAmount;
-            decimal exemptAmount = req.ExemptAmount;
+            decimal netAmount = Math.Round(req.NetAmount, 2);
+            decimal vatAmount = Math.Round(req.VatAmount, 2);
+            decimal exemptAmount = Math.Round(req.ExemptAmount, 2);
+            decimal totalAmount = Math.Round(req.TotalAmount, 2);
+            bool isTypeC = req.InvoiceTypeCode == 11 || req.InvoiceTypeCode == 12 || req.InvoiceTypeCode == 13 || req.InvoiceTypeCode == 15;
 
             // Para comprobantes tipo C (11, 12, 13, 15), AFIP exige ImpIVA = 0 y ImpNeto = ImpTotal (Sub Total), sin objeto IVA.
-            if (req.InvoiceTypeCode == 11 || req.InvoiceTypeCode == 12 || req.InvoiceTypeCode == 13 || req.InvoiceTypeCode == 15)
+            if (isTypeC)
             {
-                netAmount = req.TotalAmount;
+                netAmount = totalAmount;
                 vatAmount = 0;
                 exemptAmount = 0;
+            }
+
+            string ivaXml = "";
+            if (!isTypeC && req.VatDetails != null && req.VatDetails.Any(v => v.BaseImp > 0))
+            {
+                var validDetails = req.VatDetails.Where(v => v.BaseImp > 0).ToList();
+                netAmount = Math.Round(validDetails.Sum(v => v.BaseImp), 2);
+                vatAmount = Math.Round(validDetails.Sum(v => v.Importe), 2);
+                totalAmount = Math.Round(netAmount + vatAmount + exemptAmount, 2);
+
+                var sbIva = new StringBuilder();
+                sbIva.AppendLine("\n              <Iva>");
+                foreach (var vd in validDetails)
+                {
+                    string bStr = Math.Round(vd.BaseImp, 2).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    string iStr = Math.Round(vd.Importe, 2).ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                    sbIva.AppendLine("                <AlicIva>");
+                    sbIva.AppendLine($"                  <Id>{vd.AfipId}</Id>");
+                    sbIva.AppendLine($"                  <BaseImp>{bStr}</BaseImp>");
+                    sbIva.AppendLine($"                  <Importe>{iStr}</Importe>");
+                    sbIva.AppendLine("                </AlicIva>");
+                }
+                sbIva.Append("              </Iva>");
+                ivaXml = sbIva.ToString();
+            }
+            else if (!isTypeC && vatAmount > 0 && netAmount > 0)
+            {
+                // Fallback para llamadas sin VatDetails: detectar la alícuota AFIP más cercana a (vatAmount / netAmount)
+                decimal effectiveRate = (vatAmount / netAmount) * 100m;
+                (int afipId, decimal stdRate)[] rates = new[]
+                {
+                    (5, 21.0m),
+                    (4, 10.5m),
+                    (6, 27.0m),
+                    (8, 5.0m),
+                    (9, 2.5m)
+                };
+                var best = rates.OrderBy(r => Math.Abs(r.stdRate - effectiveRate)).First();
+                decimal taxableGross = Math.Round(netAmount + vatAmount, 2);
+                netAmount = Math.Round(taxableGross / (1m + (best.stdRate / 100m)), 2);
+                vatAmount = Math.Round(taxableGross - netAmount, 2);
+                totalAmount = Math.Round(netAmount + vatAmount + exemptAmount, 2);
+
+                string bStr = netAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                string iStr = vatAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+                ivaXml = $@"
+              <Iva>
+                <AlicIva>
+                  <Id>{best.afipId}</Id>
+                  <BaseImp>{bStr}</BaseImp>
+                  <Importe>{iStr}</Importe>
+                </AlicIva>
+              </Iva>";
             }
 
             // Format numbers to 2 decimal places for AFIP
             string netStr = netAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             string vatStr = vatAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             string exStr = exemptAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-            string totalStr = req.TotalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
-
-            string ivaXml = "";
-            if (vatAmount > 0)
-            {
-                // Find Vat Base. Assuming 21% for simple example.
-                ivaXml = $@"
-              <Iva>
-                <AlicIva>
-                  <Id>5</Id> <!-- 21% -->
-                  <BaseImp>{netStr}</BaseImp>
-                  <Importe>{vatStr}</Importe>
-                </AlicIva>
-              </Iva>";
-            }
+            string totalStr = totalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
             return $@"<?xml version=""1.0"" encoding=""utf-8""?>
 <soap:Envelope xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"" xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:soap=""http://schemas.xmlsoap.org/soap/envelope/"">

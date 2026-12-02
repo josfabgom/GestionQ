@@ -53,10 +53,19 @@ namespace GestionQ.Infrastructure.Services
         public decimal VatAmount { get; set; }
         public decimal ExemptAmount { get; set; }
         public decimal TotalAmount { get; set; }
+        public List<ElectronicInvoiceVatDetail> VatDetails { get; set; } = new();
         
         // --- ARCA v4.0 Specifications (RG 4291 / RG 5616 - March 2025) ---
         public bool CanMisMonExt { get; set; } // Cancelled in same foreign currency
         public int CondicionIVAReceptorId { get; set; } // VAT receiver condition code (e.g. 1=Resp. Inscripto, 5=Consumidor Final, etc.)
+    }
+
+    public class ElectronicInvoiceVatDetail
+    {
+        public int AfipId { get; set; } // 4=10.5%, 5=21%, 6=27%, 8=5%, 9=2.5%
+        public decimal Rate { get; set; }
+        public decimal BaseImp { get; set; }
+        public decimal Importe { get; set; }
     }
 
     public class ElectronicInvoiceResponse
