@@ -39,6 +39,7 @@
         <thead>
             <tr>
                 <th>Nº Ticket</th>
+                <th>Comprobante ARCA</th>
                 <th>Fecha y Hora</th>
                 <th>Cliente</th>
                 <th>Total Facturado</th>
@@ -48,12 +49,48 @@
         <tbody>
             @foreach (var item in Model)
             {
+                var ei = item.ElectronicInvoice;
+                var isArcaApproved = ei != null && (ei.Status == "Approved" || ei.Status == "Aprobado");
+                var isArcaRejected = ei != null && (ei.Status == "Rejected" || ei.Status == "Rechazado");
+                var arcaTypeLabel = ei == null ? "" :
+                    (!string.IsNullOrWhiteSpace(ei.InvoiceTypeDesc) ? ei.InvoiceTypeDesc : ei.InvoiceTypeCode switch
+                    {
+                        1 => "Factura A",
+                        6 => "Factura B",
+                        11 => "Factura C",
+                        3 => "NC A",
+                        8 => "NC B",
+                        13 => "NC C",
+                        _ => $"Comp. {ei.InvoiceTypeCode}"
+                    });
+
                 <tr style="@(item.IsCancelled ? "opacity: 0.6;" : "")">
                     <td>
                         <span style="@(item.IsCancelled ? "text-decoration: line-through;" : "")">@item.FormattedTicketNumber</span>
                         @if (item.IsCancelled)
                         {
                             <span style="background-color: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.4); padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; margin-left: 8px; font-weight: 500; display: inline-block; vertical-align: middle;">Anulada</span>
+                        }
+                    </td>
+                    <td>
+                        @if (isArcaApproved && ei != null)
+                        {
+                            <div style="display: flex; align-items: center; gap: 6px; flex-wrap: wrap;">
+                                <span style="background-color: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.35); padding: 2px 7px; border-radius: 4px; font-size: 0.72rem; font-weight: 600;">@arcaTypeLabel</span>
+                                <span style="font-weight: 600; color: #e2e8f0; @(item.IsCancelled ? "text-decoration: line-through;" : "")" title="CAE: @ei.CAE">@ei.FormattedVoucherNumber</span>
+                            </div>
+                        }
+                        else if (isArcaRejected && ei != null)
+                        {
+                            <span style="background-color: rgba(239, 68, 68, 0.15); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.35); padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 500;" title="@ei.ErrorMessage">Rechazada ARCA</span>
+                        }
+                        else if (ei != null)
+                        {
+                            <span style="background-color: rgba(245, 158, 11, 0.15); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; font-weight: 500;">Pendiente ARCA</span>
+                        }
+                        else
+                        {
+                            <span style="color: var(--text-muted); font-size: 0.85rem;">-</span>
                         }
                     </td>
                     <td>@item.Date.ToString("dd/MM/yyyy HH:mm")</td>

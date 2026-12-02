@@ -45,6 +45,7 @@ namespace GestionQ.Web.Controllers
             var query = _context.Sales
                 .Include(s => s.Customer)
                 .Include(s => s.PointOfSale)
+                .Include(s => s.ElectronicInvoice)
                 .AsQueryable();
 
             if (startDate.HasValue)
@@ -69,17 +70,24 @@ namespace GestionQ.Web.Controllers
                         var parts = ticketClean.Split(sep);
                         if (parts.Length == 2 && int.TryParse(parts[0], out int posNumber) && int.TryParse(parts[1], out int saleId))
                         {
-                            query = query.Where(s => s.PointOfSale != null && s.PointOfSale.PosNumber == posNumber && (s.PosTicketNumber == saleId || s.Id == saleId));
+                            query = query.Where(s =>
+                                (s.PointOfSale != null && s.PointOfSale.PosNumber == posNumber && (s.PosTicketNumber == saleId || s.Id == saleId)) ||
+                                (s.ElectronicInvoice != null && s.ElectronicInvoice.PointOfSaleNumber == posNumber && s.ElectronicInvoice.InvoiceNumber == saleId));
                         }
                     }
                     else if (int.TryParse(ticketClean, out int exactId))
                     {
-                        // Si ingresan solo el número de comprobante sin punto de venta, buscamos coincidencia exacta o parcial
-                        query = query.Where(s => s.PosTicketNumber == exactId || s.Id.ToString().Contains(exactId.ToString()));
+                        // Si ingresan solo el número de comprobante sin punto de venta, buscamos coincidencia exacta o parcial (ticket interno o comprobante ARCA)
+                        query = query.Where(s =>
+                            s.PosTicketNumber == exactId ||
+                            s.Id.ToString().Contains(exactId.ToString()) ||
+                            (s.ElectronicInvoice != null && s.ElectronicInvoice.InvoiceNumber == exactId));
                     }
                     else
                     {
-                        query = query.Where(s => s.Id.ToString().Contains(ticketClean));
+                        query = query.Where(s =>
+                            s.Id.ToString().Contains(ticketClean) ||
+                            (s.ElectronicInvoice != null && s.ElectronicInvoice.CAE.Contains(ticketClean)));
                     }
                 }
 
@@ -130,6 +138,7 @@ namespace GestionQ.Web.Controllers
             var sale = await _context.Sales
                 .Include(s => s.Customer)
                 .Include(s => s.PointOfSale)
+                .Include(s => s.ElectronicInvoice)
                 .Include(s => s.Items)
                 .ThenInclude(i => i.Product)
                 .Include(s => s.Payments)
