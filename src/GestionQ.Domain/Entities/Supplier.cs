@@ -66,6 +66,10 @@ namespace GestionQ.Domain.Entities
 
         public decimal Balance { get; set; } = 0;
 
+        [Display(Name = "Cliente Vinculado")]
+        public int? LinkedCustomerId { get; set; }
+        public Customer? LinkedCustomer { get; set; }
+
         public ICollection<Purchase> Purchases { get; set; } = new List<Purchase>();
         public ICollection<SupplierPayment> Payments { get; set; } = new List<SupplierPayment>();
         public ICollection<PaymentReceipt> PaymentReceipts { get; set; } = new List<PaymentReceipt>();

@@ -76,7 +76,15 @@
                                         </div>
                                     }
                                     <div>
-                                        <div style="font-weight: 600; color: var(--text-main);">@item.Name</div>
+                                        <div style="font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                                            <span>@item.Name</span>
+                                            @if (item.LinkedSupplier != null)
+                                            {
+                                                <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@item.LinkedSupplier.Id" class="gq-badge gq-badge-info" style="text-decoration:none; font-size:0.68rem;" title="También es Proveedor — clic para ver su cuenta">
+                                                    <i class="fa-solid fa-truck-field"></i> Proveedor
+                                                </a>
+                                            }
+                                        </div>
                                         <div style="font-size: 0.75rem; color: var(--text-muted);">
                                             @if (!string.IsNullOrWhiteSpace(item.InternalCode)) { <span>#@item.InternalCode</span> }
                                             @if (!string.IsNullOrWhiteSpace(item.Email)) { <span> · @item.Email</span> }
@@ -112,6 +120,12 @@
                             </td>
                             <td style="text-align: right; white-space: nowrap;">
                                 <div style="display: inline-flex; gap: 0.35rem;">
+                                    @if (item.LinkedSupplier != null)
+                                    {
+                                        <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@item.LinkedSupplier.Id" class="btn-secondary btn-sm" title="Ver Cuenta Corriente de Proveedor">
+                                            <i class="fa-solid fa-truck-field"></i> Cta. Prov.
+                                        </a>
+                                    }
                                     <a asp-action="Edit" asp-route-id="@item.Id" class="btn-secondary btn-sm" title="Editar"><i class="fa-solid fa-pen"></i> Editar</a>
                                     <form asp-action="Delete" asp-route-id="@item.Id" method="post" style="display:inline;"
                                           data-confirm="¿Seguro que deseas eliminar al cliente @item.Name?"

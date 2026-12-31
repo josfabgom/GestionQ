@@ -19,17 +19,20 @@ namespace GestionQ.Web.Controllers
         private readonly ISupplierAccountService _accountService;
         private readonly IBranchContextService _branchContext;
         private readonly UserManager<IdentityUser> _userManager;
+        private readonly IEntityRoleService _entityRoleService;
 
         public SuppliersController(
             ApplicationDbContext context,
             ISupplierAccountService accountService,
             IBranchContextService branchContext,
-            UserManager<IdentityUser> userManager)
+            UserManager<IdentityUser> userManager,
+            IEntityRoleService entityRoleService)
         {
             _context = context;
             _accountService = accountService;
             _branchContext = branchContext;
             _userManager = userManager;
+            _entityRoleService = entityRoleService;
         }
 
         public async Task<IActionResult> Index(string? q, string? statusFilter, string? balanceFilter, int page = 1, int pageSize = 50)
@@ -40,6 +43,7 @@ namespace GestionQ.Web.Controllers
             var query = _context.Suppliers
                 .AsNoTracking()
                 .Include(s => s.TaxCondition)
+                .Include(s => s.LinkedCustomer)
                 .AsQueryable();
 
             if (!string.IsNullOrWhiteSpace(q))
@@ -390,6 +394,26 @@ namespace GestionQ.Web.Controllers
                         message = $"Este CUIT ya está registrado para el proveedor \"{dup.Name}\"{stateText}. No se permiten CUIT duplicados."
                     });
                 }
+
+                // Si ya existe como Cliente sin vincular, precargar directo desde Clientes (sin volver a cargar ni consultar ARCA)
+                var existingCust = await _entityRoleService.FindUnlinkedCustomerByCuitAsync(cleanCuit);
+                if (existingCust != null)
+                {
+                    return Json(new
+                    {
+                        success = true,
+                        fromExistingRole = "Customer",
+                        existingCustomerId = existingCust.Id,
+                        cuit = FormatTaxId(cleanCuit),
+                        name = existingCust.Name,
+                        address = existingCust.Address,
+                        locality = existingCust.Locality,
+                        email = existingCust.Email,
+                        phone = existingCust.Phone,
+                        taxCondition = existingCust.TaxCondition?.Name ?? "Importado desde Cliente",
+                        taxConditionId = existingCust.TaxConditionId
+                    });
+                }
             }
 
             var arcaService = HttpContext.RequestServices.GetRequiredService<IElectronicInvoicingService>();
@@ -431,7 +455,7 @@ namespace GestionQ.Web.Controllers
         [HttpPost]
         [Authorize(Policy = Permissions.Suppliers.Create)]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create(Supplier supplier)
+        public async Task<IActionResult> Create(Supplier supplier, bool alsoCustomer = false)
         {
             string cleanTaxId = NormalizeTaxId(supplier.TaxId);
             if (!string.IsNullOrEmpty(cleanTaxId))
@@ -451,10 +475,20 @@ namespace GestionQ.Web.Controllers
                 supplier.Balance = 0; // Saldo inicial siempre vía ajuste auditado
                 _context.Add(supplier);
                 await _context.SaveChangesAsync();
-                TempData["Success"] = $"Proveedor \"{supplier.Name}\" creado correctamente.";
+
+                if (alsoCustomer)
+                {
+                    await _entityRoleService.EnableAsCustomerAsync(supplier.Id);
+                    TempData["Success"] = $"Proveedor \"{supplier.Name}\" creado y habilitado también como Cliente.";
+                }
+                else
+                {
+                    TempData["Success"] = $"Proveedor \"{supplier.Name}\" creado correctamente.";
+                }
                 return RedirectToAction(nameof(Index));
             }
             ViewBag.TaxConditions = await _context.TaxConditions.Where(v => v.IsActive).ToListAsync();
+            ViewBag.AlsoCustomer = alsoCustomer;
             return View(supplier);
         }
 
@@ -501,7 +535,9 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null) return NotFound();
-            var supplier = await _context.Suppliers.FindAsync(id);
+            var supplier = await _context.Suppliers
+                .Include(s => s.LinkedCustomer)
+                .FirstOrDefaultAsync(s => s.Id == id);
             if (supplier == null) return NotFound();
             ViewBag.TaxConditions = await _context.TaxConditions.Where(v => v.IsActive).ToListAsync();
             return View(supplier);
@@ -510,7 +546,7 @@ namespace GestionQ.Web.Controllers
         [HttpPost]
         [ValidateAntiForgeryToken]
         [Authorize(Policy = Permissions.Suppliers.Edit)]
-        public async Task<IActionResult> Edit(int id, Supplier supplier)
+        public async Task<IActionResult> Edit(int id, Supplier supplier, bool alsoCustomer = false)
         {
             if (id != supplier.Id) return NotFound();
 
@@ -548,12 +584,61 @@ namespace GestionQ.Web.Controllers
                 existing.IsActive = supplier.IsActive;
 
                 await _context.SaveChangesAsync();
+
+                if (alsoCustomer && !existing.LinkedCustomerId.HasValue)
+                {
+                    await _entityRoleService.EnableAsCustomerAsync(existing.Id);
+                }
+                else if (existing.LinkedCustomerId.HasValue)
+                {
+                    await _entityRoleService.SyncFromSupplierToCustomerAsync(existing);
+                }
+
                 TempData["Success"] = $"Proveedor \"{existing.Name}\" actualizado correctamente.";
                 return RedirectToAction(nameof(Details), new { id = existing.Id });
             }
 
             ViewBag.TaxConditions = await _context.TaxConditions.Where(v => v.IsActive).ToListAsync();
             return View(supplier);
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Suppliers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> EnableAsCustomer(int id)
+        {
+            var cust = await _entityRoleService.EnableAsCustomerAsync(id);
+            TempData["Success"] = $"\"{cust.Name}\" ahora está habilitado también como Cliente (#{cust.InternalCode}).";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.SupplierPayments.Create)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CompensateBalances(
+            int supplierId,
+            decimal amount,
+            int? branchId,
+            string? notes,
+            List<int>? selectedPurchaseIds)
+        {
+            var user = await _userManager.GetUserAsync(User);
+            int targetBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(branchId);
+
+            var res = await _entityRoleService.CompensateBalancesAsync(
+                supplierId,
+                amount,
+                targetBranchId,
+                user?.Id,
+                notes,
+                selectedPurchaseIds);
+
+            if (res.Success)
+                TempData["Success"] = res.Message;
+            else
+                TempData["Error"] = res.Message;
+
+            return RedirectToAction(nameof(Details), new { id = supplierId });
         }
 
         [HttpPost]

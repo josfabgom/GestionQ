@@ -25,4 +25,6 @@ public class Customer
 
     public decimal Balance { get; set; }
     public decimal DiscountPercentage { get; set; } = 0;
+
+    public Supplier? LinkedSupplier { get; set; }
 }

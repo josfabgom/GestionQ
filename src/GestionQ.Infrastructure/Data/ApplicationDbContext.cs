@@ -276,6 +276,18 @@ namespace GestionQ.Infrastructure.Data
             modelBuilder.Entity<SupplierProductMapping>()
                 .HasIndex(m => new { m.SupplierId, m.SupplierSku });
 
+            // Vínculo 1:1 opcional Cliente <-> Proveedor (doble rol sin duplicar datos)
+            modelBuilder.Entity<Supplier>()
+                .HasOne(s => s.LinkedCustomer)
+                .WithOne(c => c.LinkedSupplier)
+                .HasForeignKey<Supplier>(s => s.LinkedCustomerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Supplier>()
+                .HasIndex(s => s.LinkedCustomerId)
+                .IsUnique()
+                .HasFilter("[LinkedCustomerId] IS NOT NULL");
+
             modelBuilder.Entity<StockMovement>()
                 .HasOne(sm => sm.Branch)
                 .WithMany()

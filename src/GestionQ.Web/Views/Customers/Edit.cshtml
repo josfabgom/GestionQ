@@ -4,7 +4,43 @@
     ViewData["Title"] = "Editar Cliente";
 }
 
-<h1 class="page-title">Editar Cliente</h1>
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Editar Cliente</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Los cambios de Razón Social, CUIT, IVA y contacto se sincronizan automáticamente si también es Proveedor.</span>
+    </div>
+    <div class="top-bar-actions">
+        @if (Model.LinkedSupplierId.HasValue)
+        {
+            <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@Model.LinkedSupplierId.Value" class="btn-primary">
+                <i class="fa-solid fa-truck-field"></i> Ver Cuenta Proveedor
+            </a>
+        }
+        <a asp-action="Index" class="btn-secondary">Volver</a>
+    </div>
+</div>
+
+@if (Model.LinkedSupplierId.HasValue)
+{
+    decimal customerOwesUs = Model.Balance < 0 ? Math.Abs(Model.Balance) : 0m;
+    decimal weOweSupplier = Model.LinkedSupplierBalance > 0 ? Model.LinkedSupplierBalance : 0m;
+    decimal netPos = (-Model.Balance) - Model.LinkedSupplierBalance;
+    <div class="glass-panel" style="max-width: 800px; border-color: rgba(56,189,248,0.4); background: rgba(56,189,248,0.06);">
+        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+            <div>
+                <span class="gq-badge gq-badge-info" style="margin-bottom: 4px;"><i class="fa-solid fa-arrows-left-right"></i> Doble Rol: Cliente + Proveedor</span>
+                <div style="font-size:0.84rem; color:var(--text-secondary);">
+                    Nos debe (Cliente): <strong style="color:#10b981;">$@customerOwesUs.ToString("N2")</strong> ·
+                    Le debemos (Proveedor): <strong style="color:#ef4444;">$@weOweSupplier.ToString("N2")</strong> ·
+                    Posición Neta: <strong style="color:@(netPos >= 0 ? "#10b981" : "#ef4444");">@(netPos >= 0 ? "A favor nuestro" : "A pagar") $@Math.Abs(netPos).ToString("N2")</strong>
+                </div>
+            </div>
+            <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@Model.LinkedSupplierId.Value" class="btn-secondary btn-sm">
+                <i class="fa-solid fa-scale-balanced"></i> Ir a Cta. Proveedor / Compensar
+            </a>
+        </div>
+    </div>
+}
 
 <div class="glass-panel" style="max-width: 800px;">
     <form asp-action="Edit" enctype="multipart/form-data">
@@ -104,7 +140,32 @@
             </div>
         </div>
 
-        <div class="form-group" style="margin-top: 2rem; display: flex; gap: 1rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 1.5rem;">
+        <div style="margin-top: 1.25rem; padding: 1rem 1.15rem; border-radius: 10px; background: var(--bg-panel-elevated); border: 1px solid var(--border-strong);">
+            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0; font-weight: 700; color: var(--accent);">
+                <input asp-for="AlsoSupplier" id="AlsoSupplier" style="width: 18px; height: 18px;" onchange="toggleSupplierExtra()" />
+                <span><i class="fa-solid fa-truck-field"></i> @(Model.LinkedSupplierId.HasValue ? "Vinculado también como Proveedor (datos sincronizados)" : "También habilitar como Proveedor (sin volver a cargar datos)")</span>
+            </label>
+            <div id="supplierExtraFields" style="display: none; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid var(--border); grid-template-columns: 1fr 1.2fr 1fr 110px; gap: 0.75rem;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierBankName"></label>
+                    <input asp-for="SupplierBankName" class="form-control" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierCbuCvu"></label>
+                    <input asp-for="SupplierCbuCvu" class="form-control" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierBankAlias"></label>
+                    <input asp-for="SupplierBankAlias" class="form-control" data-no-uppercase="true" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierDefaultPaymentTermDays">Plazo (días)</label>
+                    <input asp-for="SupplierDefaultPaymentTermDays" type="number" min="0" class="form-control" />
+                </div>
+            </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1.5rem; display: flex; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
             <button type="submit" class="btn-primary" style="padding: 0.75rem 2rem;">Actualizar Cliente</button>
             <a asp-action="Index" class="btn-secondary" style="padding: 0.75rem 2rem;">Cancelar</a>
         </div>
@@ -124,5 +185,11 @@
                 reader.readAsDataURL(input.files[0]);
             }
         }
+        function toggleSupplierExtra() {
+            const box = document.getElementById('supplierExtraFields');
+            if (!box) return;
+            box.style.display = document.getElementById('AlsoSupplier').checked ? 'grid' : 'none';
+        }
+        document.addEventListener('DOMContentLoaded', toggleSupplierExtra);
     </script>
 }

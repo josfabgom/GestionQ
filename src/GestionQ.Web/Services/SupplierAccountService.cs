@@ -105,6 +105,7 @@ namespace GestionQ.Web.Services
             var supplier = await _context.Suppliers
                 .AsNoTracking()
                 .Include(s => s.TaxCondition)
+                .Include(s => s.LinkedCustomer)
                 .FirstOrDefaultAsync(s => s.Id == supplierId);
 
             if (supplier == null) return null;

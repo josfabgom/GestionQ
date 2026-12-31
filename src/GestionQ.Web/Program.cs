@@ -27,6 +27,7 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<GestionQ.Web.Services.IBranchContextService, GestionQ.Web.Services.BranchContextService>();
 builder.Services.AddScoped<GestionQ.Web.Services.ISupplierAccountService, GestionQ.Web.Services.SupplierAccountService>();
+builder.Services.AddScoped<GestionQ.Web.Services.IEntityRoleService, GestionQ.Web.Services.EntityRoleService>();
 builder.Services.AddHttpClient<IElectronicInvoicingService, ArcaElectronicInvoicingService>();
 builder.Services.AddScoped<IScaleService, KretzJDataGateService>();
 builder.Services.AddHttpClient<IMercadoPagoService, MercadoPagoService>();

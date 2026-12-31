@@ -1641,6 +1641,9 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("LinkedCustomerId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -1662,6 +1665,10 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("LinkedCustomerId")
+                        .IsUnique()
+                        .HasFilter("[LinkedCustomerId] IS NOT NULL");
 
                     b.HasIndex("TaxConditionId");
 
@@ -2651,9 +2658,16 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Supplier", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Customer", "LinkedCustomer")
+                        .WithOne("LinkedSupplier")
+                        .HasForeignKey("GestionQ.Domain.Entities.Supplier", "LinkedCustomerId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("GestionQ.Domain.Entities.TaxCondition", "TaxCondition")
                         .WithMany()
                         .HasForeignKey("TaxConditionId");
+
+                    b.Navigation("LinkedCustomer");
 
                     b.Navigation("TaxCondition");
                 });
@@ -2818,6 +2832,11 @@ namespace GestionQ.Infrastructure.Migrations
             modelBuilder.Entity("GestionQ.Domain.Entities.Category", b =>
                 {
                     b.Navigation("SubCategories");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.Customer", b =>
+                {
+                    b.Navigation("LinkedSupplier");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceipt", b =>

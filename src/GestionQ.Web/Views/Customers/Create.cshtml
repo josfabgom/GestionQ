@@ -100,7 +100,36 @@
             </div>
         </div>
 
-        <div class="form-group" style="margin-top: 2rem; display: flex; gap: 1rem; border-top: 1px solid rgba(255,255,255,0.05); padding-top: 1.5rem;">
+        <!-- Doble Rol: También es Proveedor -->
+        <div style="margin-top: 1.25rem; padding: 1rem 1.15rem; border-radius: 10px; background: var(--bg-panel-elevated); border: 1px solid var(--border-strong);">
+            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0; font-weight: 700; color: var(--accent);">
+                <input asp-for="AlsoSupplier" id="AlsoSupplier" style="width: 18px; height: 18px;" onchange="toggleSupplierExtra()" />
+                <span><i class="fa-solid fa-truck-field"></i> También habilitar como Proveedor (sin volver a cargar datos)</span>
+            </label>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;">
+                Crea o vincula automáticamente su ficha de proveedor compartiendo Razón Social, CUIT, IVA y contacto.
+            </div>
+            <div id="supplierExtraFields" style="display: none; margin-top: 0.9rem; padding-top: 0.85rem; border-top: 1px solid var(--border); grid-template-columns: 1fr 1.2fr 1fr 110px; gap: 0.75rem;">
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierBankName"></label>
+                    <input asp-for="SupplierBankName" id="SupplierBankName" class="form-control" placeholder="Banco / MP" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierCbuCvu"></label>
+                    <input asp-for="SupplierCbuCvu" id="SupplierCbuCvu" class="form-control" placeholder="CBU / CVU" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierBankAlias"></label>
+                    <input asp-for="SupplierBankAlias" id="SupplierBankAlias" class="form-control" placeholder="alias.banco" data-no-uppercase="true" />
+                </div>
+                <div class="form-group" style="margin-bottom:0;">
+                    <label asp-for="SupplierDefaultPaymentTermDays">Plazo (días)</label>
+                    <input asp-for="SupplierDefaultPaymentTermDays" id="SupplierDefaultPaymentTermDays" type="number" min="0" class="form-control" />
+                </div>
+            </div>
+        </div>
+
+        <div class="form-group" style="margin-top: 1.5rem; display: flex; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1.25rem;">
             <button type="submit" class="btn-primary" style="padding: 0.75rem 2rem;">Guardar Cliente</button>
             <a asp-action="Index" class="btn-secondary" style="padding: 0.75rem 2rem;">Cancelar</a>
         </div>
@@ -142,9 +171,22 @@
                     if (data.name) document.getElementById('Name').value = data.name;
                     if (data.address) document.getElementById('Address').value = data.address;
                     if (data.locality) document.getElementById('Locality').value = data.locality;
+                    if (data.email) document.getElementById('Email').value = data.email;
+                    if (data.phone) document.getElementById('Phone').value = data.phone;
                     if (data.taxConditionId) document.getElementById('TaxConditionId').value = data.taxConditionId;
-                    statusEl.style.color = '#34d399';
-                    statusEl.textContent = 'Datos cargados desde ARCA (' + data.taxCondition + ').';
+                    if (data.fromExistingRole === 'Supplier') {
+                        document.getElementById('AlsoSupplier').checked = true;
+                        if (data.bankName) document.getElementById('SupplierBankName').value = data.bankName;
+                        if (data.cbuCvu) document.getElementById('SupplierCbuCvu').value = data.cbuCvu;
+                        if (data.bankAlias) document.getElementById('SupplierBankAlias').value = data.bankAlias;
+                        if (data.defaultPaymentTermDays) document.getElementById('SupplierDefaultPaymentTermDays').value = data.defaultPaymentTermDays;
+                        toggleSupplierExtra();
+                        statusEl.style.color = '#38bdf8';
+                        statusEl.textContent = 'CUIT encontrado en Proveedores: datos importados automáticamente y listo para vincular en doble rol.';
+                    } else {
+                        statusEl.style.color = '#34d399';
+                        statusEl.textContent = 'Datos cargados desde ARCA (' + data.taxCondition + ').';
+                    }
                 } else {
                     statusEl.style.color = '#f87171';
                     statusEl.textContent = data.message || 'No se encontraron datos en ARCA.';
@@ -156,5 +198,12 @@
                 btn.disabled = false;
             }
         }
+
+        function toggleSupplierExtra() {
+            const box = document.getElementById('supplierExtraFields');
+            if (!box) return;
+            box.style.display = document.getElementById('AlsoSupplier').checked ? 'grid' : 'none';
+        }
+        document.addEventListener('DOMContentLoaded', toggleSupplierExtra);
     </script>
 }

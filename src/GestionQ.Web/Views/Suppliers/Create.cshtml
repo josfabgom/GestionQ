@@ -115,6 +115,16 @@
             <textarea asp-for="Notes" class="form-control" rows="2" placeholder="Días de reparto, condiciones especiales, etc."></textarea>
         </div>
 
+        <div style="margin-top: 1rem; padding: 0.9rem 1.1rem; border-radius: 10px; background: var(--bg-panel-elevated); border: 1px solid var(--border-strong);">
+            <label style="display: flex; align-items: center; gap: 0.6rem; cursor: pointer; margin: 0; font-weight: 700; color: var(--accent);">
+                <input type="checkbox" name="alsoCustomer" id="alsoCustomer" value="true" style="width: 18px; height: 18px;" />
+                <span><i class="fa-solid fa-user"></i> También habilitar como Cliente (sin volver a cargar datos)</span>
+            </label>
+            <div style="font-size: 0.78rem; color: var(--text-muted); margin-top: 0.25rem;">
+                Crea o vincula automáticamente su ficha de Cliente para facturarle ventas y cruzar cuentas corrientes.
+            </div>
+        </div>
+
         <div style="margin-top: 1.5rem; display: flex; gap: 0.75rem; justify-content: flex-end; border-top: 1px solid var(--border); padding-top: 1.25rem;">
             <a asp-action="Index" class="btn-secondary">Cancelar</a>
             <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Proveedor</button>
@@ -138,8 +148,15 @@
                     if (data.name) document.getElementById('Name').value = data.name;
                     if (data.address) document.getElementById('Address').value = data.address;
                     if (data.locality) document.getElementById('City').value = data.locality;
+                    if (data.email) { var em = document.getElementById('Email'); if (em) em.value = data.email; }
+                    if (data.phone) { var ph = document.getElementById('Phone'); if (ph) ph.value = data.phone; }
                     if (data.taxConditionId) document.getElementById('TaxConditionId').value = data.taxConditionId;
-                    showToast('Datos recuperados desde padrón ARCA.', 'success');
+                    if (data.fromExistingRole === 'Customer') {
+                        document.getElementById('alsoCustomer').checked = true;
+                        showToast('CUIT encontrado en Clientes: datos importados automáticamente y listo para vincular en doble rol.', 'success');
+                    } else {
+                        showToast('Datos recuperados desde padrón ARCA.', 'success');
+                    }
                 } else {
                     showToast(data.message || 'No se encontraron datos para ese CUIT.', 'error');
                 }

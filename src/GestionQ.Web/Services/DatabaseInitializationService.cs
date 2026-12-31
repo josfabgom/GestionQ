@@ -159,6 +159,66 @@ namespace GestionQ.Web.Services
             {
                 _logger.LogError(ex, "Error normalizando datos históricos de Compras y Pagos a Proveedores.");
             }
+
+            try
+            {
+                await EnsureDualRoleLinksByCuitAsync(dbContext, stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error auto-vinculando clientes y proveedores por CUIT.");
+            }
+        }
+
+        private static async Task EnsureDualRoleLinksByCuitAsync(
+            ApplicationDbContext dbContext,
+            CancellationToken stoppingToken)
+        {
+            var unlinkedSuppliers = await dbContext.Suppliers
+                .Where(s => s.LinkedCustomerId == null && s.TaxId != null && s.TaxId != "")
+                .ToListAsync(stoppingToken);
+
+            if (!unlinkedSuppliers.Any()) return;
+
+            var linkedCustomerIds = new HashSet<int>(
+                await dbContext.Suppliers
+                    .Where(s => s.LinkedCustomerId != null)
+                    .Select(s => s.LinkedCustomerId!.Value)
+                    .ToListAsync(stoppingToken));
+
+            var customersWithCuit = await dbContext.Customers
+                .AsNoTracking()
+                .Where(c => c.Cuit != null && c.Cuit != "")
+                .Select(c => new { c.Id, c.Cuit })
+                .ToListAsync(stoppingToken);
+
+            var customerByCuit = new Dictionary<string, int>();
+            foreach (var c in customersWithCuit)
+            {
+                if (linkedCustomerIds.Contains(c.Id)) continue;
+                var digits = new string(c.Cuit!.Where(char.IsDigit).ToArray());
+                if (digits.Length == 11 && !customerByCuit.ContainsKey(digits))
+                {
+                    customerByCuit[digits] = c.Id;
+                }
+            }
+
+            bool changed = false;
+            foreach (var sup in unlinkedSuppliers)
+            {
+                var digits = new string(sup.TaxId!.Where(char.IsDigit).ToArray());
+                if (digits.Length == 11 && customerByCuit.TryGetValue(digits, out int custId))
+                {
+                    sup.LinkedCustomerId = custId;
+                    customerByCuit.Remove(digits);
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                await dbContext.SaveChangesAsync(stoppingToken);
+            }
         }
 
         private static async Task EnsurePurchasesAndSupplierPaymentsDataAsync(

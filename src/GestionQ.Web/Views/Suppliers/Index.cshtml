@@ -119,9 +119,17 @@
                     {
                         <tr>
                             <td>
-                                <a asp-action="Details" asp-route-id="@item.Id" style="font-weight: 600; color: var(--text-main); text-decoration: none;">
-                                    @item.Name
-                                </a>
+                                <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
+                                    <a asp-action="Details" asp-route-id="@item.Id" style="font-weight: 600; color: var(--text-main); text-decoration: none;">
+                                        @item.Name
+                                    </a>
+                                    @if (item.LinkedCustomer != null)
+                                    {
+                                        <a asp-controller="Customers" asp-action="Edit" asp-route-id="@item.LinkedCustomer.Id" class="gq-badge gq-badge-info" style="text-decoration:none; font-size:0.68rem;" title="También es Cliente (#@item.LinkedCustomer.InternalCode)">
+                                            <i class="fa-solid fa-user"></i> Cliente
+                                        </a>
+                                    }
+                                </div>
                                 @if (!string.IsNullOrWhiteSpace(item.BankAlias) || !string.IsNullOrWhiteSpace(item.CbuCvu))
                                 {
                                     <div style="font-size: 0.74rem; color: var(--text-muted);">

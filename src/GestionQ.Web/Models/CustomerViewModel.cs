@@ -47,5 +47,24 @@ namespace GestionQ.Web.Models
 
         [Display(Name = "Foto de Perfil")]
         public IFormFile? ImageFile { get; set; }
+
+        // Doble Rol: Cliente + Proveedor
+        [Display(Name = "También es Proveedor")]
+        public bool AlsoSupplier { get; set; }
+
+        public int? LinkedSupplierId { get; set; }
+        public decimal LinkedSupplierBalance { get; set; }
+
+        [Display(Name = "Banco (Proveedor)")]
+        public string? SupplierBankName { get; set; }
+
+        [Display(Name = "CBU / CVU")]
+        public string? SupplierCbuCvu { get; set; }
+
+        [Display(Name = "Alias Bancario")]
+        public string? SupplierBankAlias { get; set; }
+
+        [Display(Name = "Plazo de Pago (días)")]
+        public int SupplierDefaultPaymentTermDays { get; set; }
     }
 }

@@ -13,11 +13,16 @@ namespace GestionQ.Web.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IWebHostEnvironment _hostEnvironment;
+        private readonly Services.IEntityRoleService _entityRoleService;
 
-        public CustomersController(ApplicationDbContext context, IWebHostEnvironment hostEnvironment)
+        public CustomersController(
+            ApplicationDbContext context,
+            IWebHostEnvironment hostEnvironment,
+            Services.IEntityRoleService entityRoleService)
         {
             _context = context;
             _hostEnvironment = hostEnvironment;
+            _entityRoleService = entityRoleService;
         }
 
         public async Task<IActionResult> Index(string? q, string? search, int page = 1, int pageSize = 50)
@@ -29,6 +34,7 @@ namespace GestionQ.Web.Controllers
             var query = _context.Customers
                 .AsNoTracking()
                 .Include(c => c.TaxCondition)
+                .Include(c => c.LinkedSupplier)
                 .AsQueryable();
 
             if (!string.IsNullOrEmpty(term))
@@ -73,6 +79,30 @@ namespace GestionQ.Web.Controllers
                         alreadyExists = true,
                         existingId = dup.Id,
                         message = $"Este CUIT ya está registrado para el cliente \"{dup.Name}\" (#{dup.InternalCode}). No se permiten CUIT duplicados."
+                    });
+                }
+
+                // Si ya existe como Proveedor sin vincular, precargar directo desde Proveedores (sin volver a tipear ni consultar ARCA)
+                var existingSup = await _entityRoleService.FindUnlinkedSupplierByCuitAsync(cleanCuit);
+                if (existingSup != null)
+                {
+                    return Json(new
+                    {
+                        success = true,
+                        fromExistingRole = "Supplier",
+                        existingSupplierId = existingSup.Id,
+                        cuit = cleanCuit,
+                        name = existingSup.Name,
+                        address = existingSup.Address,
+                        locality = existingSup.City,
+                        email = existingSup.Email,
+                        phone = existingSup.Phone,
+                        taxCondition = existingSup.TaxCondition?.Name ?? "Importado desde Proveedor",
+                        taxConditionId = existingSup.TaxConditionId,
+                        bankName = existingSup.BankName,
+                        cbuCvu = existingSup.CbuCvu,
+                        bankAlias = existingSup.BankAlias,
+                        defaultPaymentTermDays = existingSup.DefaultPaymentTermDays
                     });
                 }
             }
@@ -170,7 +200,22 @@ namespace GestionQ.Web.Controllers
 
                 _context.Add(customer);
                 await _context.SaveChangesAsync();
-                TempData["Success"] = $"Cliente \"{customer.Name}\" creado correctamente.";
+
+                if (model.AlsoSupplier)
+                {
+                    await _entityRoleService.EnableAsSupplierAsync(customer.Id, new Services.SupplierExtraInfoDto
+                    {
+                        BankName = model.SupplierBankName,
+                        CbuCvu = model.SupplierCbuCvu,
+                        BankAlias = model.SupplierBankAlias,
+                        DefaultPaymentTermDays = model.SupplierDefaultPaymentTermDays
+                    });
+                    TempData["Success"] = $"Cliente \"{customer.Name}\" creado y habilitado también como Proveedor.";
+                }
+                else
+                {
+                    TempData["Success"] = $"Cliente \"{customer.Name}\" creado correctamente.";
+                }
                 return RedirectToAction(nameof(Index));
             }
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
@@ -181,7 +226,9 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null) return NotFound();
-            var customer = await _context.Customers.FindAsync(id);
+            var customer = await _context.Customers
+                .Include(c => c.LinkedSupplier)
+                .FirstOrDefaultAsync(c => c.Id == id);
             if (customer == null) return NotFound();
 
             var model = new CustomerViewModel
@@ -198,7 +245,14 @@ namespace GestionQ.Web.Controllers
                 IsActive = customer.IsActive,
                 InternalCode = customer.InternalCode,
                 ImageUrl = customer.ImageUrl,
-                Balance = customer.Balance
+                Balance = customer.Balance,
+                AlsoSupplier = customer.LinkedSupplier != null,
+                LinkedSupplierId = customer.LinkedSupplier?.Id,
+                LinkedSupplierBalance = customer.LinkedSupplier?.Balance ?? 0m,
+                SupplierBankName = customer.LinkedSupplier?.BankName,
+                SupplierCbuCvu = customer.LinkedSupplier?.CbuCvu,
+                SupplierBankAlias = customer.LinkedSupplier?.BankAlias,
+                SupplierDefaultPaymentTermDays = customer.LinkedSupplier?.DefaultPaymentTermDays ?? 0
             };
 
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
@@ -267,6 +321,22 @@ namespace GestionQ.Web.Controllers
 
                     _context.Update(customer);
                     await _context.SaveChangesAsync();
+
+                    if (model.AlsoSupplier)
+                    {
+                        await _entityRoleService.EnableAsSupplierAsync(customer.Id, new Services.SupplierExtraInfoDto
+                        {
+                            BankName = model.SupplierBankName,
+                            CbuCvu = model.SupplierCbuCvu,
+                            BankAlias = model.SupplierBankAlias,
+                            DefaultPaymentTermDays = model.SupplierDefaultPaymentTermDays
+                        });
+                    }
+                    else
+                    {
+                        await _entityRoleService.SyncFromCustomerToSupplierAsync(customer);
+                    }
+
                     TempData["Success"] = $"Cliente \"{customer.Name}\" actualizado correctamente.";
                 }
                 catch (DbUpdateConcurrencyException)
@@ -278,6 +348,16 @@ namespace GestionQ.Web.Controllers
             }
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
             return View(model);
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Customers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> EnableAsSupplier(int id)
+        {
+            var sup = await _entityRoleService.EnableAsSupplierAsync(id);
+            TempData["Success"] = $"\"{sup.Name}\" ahora está habilitado también como Proveedor (datos sincronizados).";
+            return RedirectToAction("Details", "Suppliers", new { id = sup.Id });
         }
 
         private async Task<string> SaveImage(IFormFile imageFile)
