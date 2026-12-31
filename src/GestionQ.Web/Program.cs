@@ -26,11 +26,13 @@ builder.Services.AddResponseCompression(options =>
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<GestionQ.Web.Services.IBranchContextService, GestionQ.Web.Services.BranchContextService>();
+builder.Services.AddScoped<GestionQ.Web.Services.ISupplierAccountService, GestionQ.Web.Services.SupplierAccountService>();
 builder.Services.AddHttpClient<IElectronicInvoicingService, ArcaElectronicInvoicingService>();
 builder.Services.AddScoped<IScaleService, KretzJDataGateService>();
 builder.Services.AddHttpClient<IMercadoPagoService, MercadoPagoService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<IInvoicePdfGenerator, InvoicePdfGenerator>();
+builder.Services.AddScoped<IInvoicePdfParserService, LocalInvoicePdfParserService>();
 builder.Services.AddScoped<IStockService, StockService>();
 builder.Services.AddScoped<ITransferRemitoPdfGenerator, TransferRemitoPdfGenerator>();
 builder.Services.AddScoped<ICloudStorageService, FtpStorageService>();

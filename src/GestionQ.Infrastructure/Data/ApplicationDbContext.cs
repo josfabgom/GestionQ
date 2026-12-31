@@ -24,6 +24,10 @@ namespace GestionQ.Infrastructure.Data
         public DbSet<Supplier> Suppliers { get; set; }
         public DbSet<SupplierPayment> SupplierPayments { get; set; }
         public DbSet<PaymentReceipt> PaymentReceipts { get; set; }
+        public DbSet<PaymentReceiptAllocation> PaymentReceiptAllocations { get; set; }
+        public DbSet<PaymentReceiptLine> PaymentReceiptLines { get; set; }
+        public DbSet<SupplierAccountAdjustment> SupplierAccountAdjustments { get; set; }
+        public DbSet<SupplierProductMapping> SupplierProductMappings { get; set; }
         public DbSet<CentralCashMovement> CentralCashMovements { get; set; }
         public DbSet<Purchase> Purchases { get; set; }
         public DbSet<PurchaseItem> PurchaseItems { get; set; }
@@ -178,6 +182,99 @@ namespace GestionQ.Infrastructure.Data
                 .WithMany()
                 .HasForeignKey(p => p.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<Purchase>()
+                .HasOne(p => p.RelatedPurchase)
+                .WithMany()
+                .HasForeignKey(p => p.RelatedPurchaseId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            modelBuilder.Entity<Purchase>()
+                .HasOne(p => p.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(p => p.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<PaymentReceipt>()
+                .HasOne(pr => pr.Supplier)
+                .WithMany(s => s.PaymentReceipts)
+                .HasForeignKey(pr => pr.SupplierId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PaymentReceipt>()
+                .HasOne(pr => pr.Purchase)
+                .WithMany()
+                .HasForeignKey(pr => pr.PurchaseId)
+                .OnDelete(DeleteBehavior.NoAction);
+
+            modelBuilder.Entity<PaymentReceipt>()
+                .HasOne(pr => pr.Branch)
+                .WithMany()
+                .HasForeignKey(pr => pr.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PaymentReceipt>()
+                .HasOne(pr => pr.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(pr => pr.PaymentMethodId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PaymentReceiptAllocation>()
+                .HasOne(a => a.PaymentReceipt)
+                .WithMany(pr => pr.Allocations)
+                .HasForeignKey(a => a.PaymentReceiptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<PaymentReceiptAllocation>()
+                .HasOne(a => a.Purchase)
+                .WithMany(p => p.PaymentAllocations)
+                .HasForeignKey(a => a.PurchaseId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PaymentReceiptLine>()
+                .HasOne(l => l.PaymentReceipt)
+                .WithMany(pr => pr.Lines)
+                .HasForeignKey(l => l.PaymentReceiptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<PaymentReceiptLine>()
+                .HasOne(l => l.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(l => l.PaymentMethodId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<SupplierAccountAdjustment>()
+                .HasOne(a => a.Supplier)
+                .WithMany(s => s.Adjustments)
+                .HasForeignKey(a => a.SupplierId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<SupplierAccountAdjustment>()
+                .HasOne(a => a.Branch)
+                .WithMany()
+                .HasForeignKey(a => a.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<SupplierAccountAdjustment>()
+                .HasOne(a => a.User)
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<SupplierProductMapping>()
+                .HasOne(m => m.Supplier)
+                .WithMany()
+                .HasForeignKey(m => m.SupplierId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<SupplierProductMapping>()
+                .HasOne(m => m.Product)
+                .WithMany()
+                .HasForeignKey(m => m.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<SupplierProductMapping>()
+                .HasIndex(m => new { m.SupplierId, m.SupplierSku });
 
             modelBuilder.Entity<StockMovement>()
                 .HasOne(sm => sm.Branch)

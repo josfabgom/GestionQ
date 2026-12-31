@@ -1,0 +1,292 @@
+@model GestionQ.Web.Models.AccountsPayableDashboardViewModel
+@using GestionQ.Domain.Entities
+
+@{
+    ViewData["Title"] = "Cuentas a Pagar y Vencimientos";
+    var currentBranch = ViewBag.CurrentBranch as Branch;
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Cuentas a Pagar y Vencimientos</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Agenda financiera de facturas a proveedores, antigüedad de deuda y cheques emitidos pendientes.
+            @if (currentBranch != null)
+            {
+                <strong> · Sucursal: @currentBranch.Name</strong>
+            }
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-controller="Purchases" asp-action="Create" class="btn-secondary"><i class="fa-solid fa-file-invoice"></i> Cargar Factura</a>
+        <a asp-controller="PaymentReceipts" asp-action="Create" class="btn-primary" style="background: #10b981;"><i class="fa-solid fa-money-bill-wave"></i> Emitir Pago</a>
+    </div>
+</div>
+
+<!-- KPIs Principales -->
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Deuda Total Proveedores</span>
+            <span class="gq-kpi-icon" style="background: rgba(99,102,241,0.14); color: var(--accent);"><i class="fa-solid fa-scale-unbalanced"></i></span>
+        </div>
+        <div class="gq-kpi-value">$@Model.TotalDebt.ToString("N2")</div>
+        <div class="gq-kpi-sub">Saldos a favor / anticipos: $@Model.TotalSupplierCredits.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Total Vencido</span>
+            <span class="gq-kpi-icon" style="background: rgba(239,68,68,0.14); color: #ef4444;"><i class="fa-solid fa-triangle-exclamation"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: @(Model.TotalOverdue > 0 ? "#ef4444" : "#10b981");">$@Model.TotalOverdue.ToString("N2")</div>
+        <div class="gq-kpi-sub">@Model.OverdueInvoices.Count factura(s) vencida(s)</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Vence en 7 / 30 días</span>
+            <span class="gq-kpi-icon" style="background: rgba(245,158,11,0.14); color: #f59e0b;"><i class="fa-solid fa-calendar-week"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: #f59e0b;">$@Model.DueNext7Days.ToString("N2")</div>
+        <div class="gq-kpi-sub">Próximos 30 días: $@Model.DueNext30Days.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Cheques Emitidos Pendientes</span>
+            <span class="gq-kpi-icon" style="background: rgba(56,189,248,0.14); color: #0ea5e9;"><i class="fa-solid fa-money-check-dollar"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: #0ea5e9;">$@Model.PendingChecksTotal.ToString("N2")</div>
+        <div class="gq-kpi-sub">@Model.PendingChecks.Count cheque(s) pendientes de débito</div>
+    </div>
+</div>
+
+<!-- Antigüedad de Deuda (Aging) -->
+<div class="glass-panel">
+    <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem;">Antigüedad de Facturas Impagas</h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem;">
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Al Día (No Vencido)</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #10b981;">$@Model.AgingCurrent.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido 1 - 30 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #f59e0b;">$@Model.Aging1To30.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(249,115,22,0.08); border: 1px solid rgba(249,115,22,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido 31 - 60 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #f97316;">$@Model.Aging31To60.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido +60 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #ef4444;">$@Model.AgingOver60.ToString("N2")</div>
+        </div>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 1.25rem;">
+    <!-- Facturas Vencidas -->
+    <div class="glass-panel">
+        <h3 style="font-size: 0.95rem; color: #ef4444; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+            <i class="fa-solid fa-fire"></i> Facturas Vencidas (@Model.OverdueInvoices.Count)
+        </h3>
+        @if (!Model.OverdueInvoices.Any())
+        {
+            <div style="text-align: center; padding: 1.5rem; color: #10b981; font-weight: 600;">
+                <i class="fa-solid fa-circle-check"></i> Sin facturas vencidas.
+            </div>
+        }
+        else
+        {
+            <div class="gq-table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Proveedor / Factura</th>
+                            <th>Vto.</th>
+                            <th style="text-align: right;">Pendiente</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var inv in Model.OverdueInvoices.Take(20))
+                        {
+                            int days = inv.DueDate.HasValue ? (DateTime.Today - inv.DueDate.Value.Date).Days : 0;
+                            <tr>
+                                <td>
+                                    <a asp-action="Details" asp-route-id="@inv.SupplierId" style="font-weight: 700; color: var(--text-main); text-decoration: none;">@inv.Supplier?.Name</a>
+                                    <div style="font-size: 0.76rem; color: var(--text-muted); font-family: ui-monospace, monospace;">@inv.DocumentTypeShortLabel @inv.VoucherLetter @inv.ReferenceNumber</div>
+                                </td>
+                                <td style="white-space: nowrap;">
+                                    <span style="color: #ef4444; font-weight: 700;">@inv.DueDate?.ToString("dd/MM/yy")</span>
+                                    <div style="font-size: 0.7rem; color: #ef4444;">+@days días</div>
+                                </td>
+                                <td style="text-align: right; font-weight: 700; color: #ef4444;">$@inv.PendingAmount.ToString("N2")</td>
+                                <td style="text-align: right;">
+                                    <a asp-controller="PaymentReceipts" asp-action="Create" asp-route-supplierId="@inv.SupplierId" asp-route-purchaseId="@inv.Id" class="btn-primary btn-sm" style="background:#10b981;">Pagar</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+
+    <!-- Próximos Vencimientos -->
+    <div class="glass-panel">
+        <h3 style="font-size: 0.95rem; color: #f59e0b; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+            <i class="fa-solid fa-calendar-days"></i> Próximos Vencimientos (@Model.UpcomingInvoices.Count)
+        </h3>
+        @if (!Model.UpcomingInvoices.Any())
+        {
+            <div style="text-align: center; padding: 1.5rem; color: var(--text-muted);">No hay vencimientos programados en los próximos 30 días.</div>
+        }
+        else
+        {
+            <div class="gq-table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Proveedor / Factura</th>
+                            <th>Vto.</th>
+                            <th style="text-align: right;">Pendiente</th>
+                            <th></th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var inv in Model.UpcomingInvoices.Take(20))
+                        {
+                            <tr>
+                                <td>
+                                    <a asp-action="Details" asp-route-id="@inv.SupplierId" style="font-weight: 700; color: var(--text-main); text-decoration: none;">@inv.Supplier?.Name</a>
+                                    <div style="font-size: 0.76rem; color: var(--text-muted); font-family: ui-monospace, monospace;">@inv.DocumentTypeShortLabel @inv.VoucherLetter @inv.ReferenceNumber</div>
+                                </td>
+                                <td style="white-space: nowrap;">@(inv.DueDate?.ToString("dd/MM/yyyy") ?? "Sin fecha")</td>
+                                <td style="text-align: right; font-weight: 700;">$@inv.PendingAmount.ToString("N2")</td>
+                                <td style="text-align: right;">
+                                    <a asp-controller="PaymentReceipts" asp-action="Create" asp-route-supplierId="@inv.SupplierId" asp-route-purchaseId="@inv.Id" class="btn-secondary btn-sm">Pagar</a>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
+
+<!-- Cartera de Cheques Emitidos Pendientes -->
+<div class="glass-panel">
+    <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+        <i class="fa-solid fa-money-check-dollar"></i> Agenda de Cheques Emitidos Pendientes (@Model.PendingChecks.Count)
+    </h3>
+    @if (!Model.PendingChecks.Any())
+    {
+        <div style="text-align: center; padding: 1.25rem; color: var(--text-muted); font-size: 0.86rem;">No hay cheques emitidos pendientes de débito.</div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Fecha Cobro / Vto.</th>
+                        <th>N° Cheque</th>
+                        <th>Banco</th>
+                        <th>Proveedor / OP</th>
+                        <th style="text-align: right;">Monto</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ch in Model.PendingChecks)
+                    {
+                        bool dueNow = ch.CheckDueDate.HasValue && ch.CheckDueDate.Value.Date <= DateTime.Today;
+                        <tr>
+                            <td style="white-space: nowrap; color: @(dueNow ? "#ef4444" : "var(--text-secondary)"); font-weight: @(dueNow ? "700" : "400");">
+                                @(ch.CheckDueDate?.ToString("dd/MM/yyyy") ?? "-")
+                                @if (dueNow) { <span class="gq-badge gq-badge-danger" style="margin-left:4px;">Al cobro</span> }
+                            </td>
+                            <td style="font-family: ui-monospace, monospace; font-weight: 700;">@ch.CheckNumber</td>
+                            <td>@(ch.CheckBank ?? "-")</td>
+                            <td>
+                                <strong>@(ch.PaymentReceipt?.Supplier?.Name ?? ch.PaymentReceipt?.Concept)</strong>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">@ch.PaymentReceipt?.ReceiptNumber</div>
+                            </td>
+                            <td style="text-align: right; font-weight: 700;">$@ch.Amount.ToString("N2")</td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <form asp-action="UpdateCheckStatus" method="post" style="display:inline;">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="lineId" value="@ch.Id" />
+                                    <input type="hidden" name="status" value="@((int)CheckClearingStatus.Cleared)" />
+                                    <button type="submit" class="btn-primary btn-sm" style="background:#10b981;" title="Marcar como debitado en banco">
+                                        <i class="fa-solid fa-check"></i> Debitado
+                                    </button>
+                                </form>
+                                <form asp-action="UpdateCheckStatus" method="post" style="display:inline;">
+                                    @Html.AntiForgeryToken()
+                                    <input type="hidden" name="lineId" value="@ch.Id" />
+                                    <input type="hidden" name="status" value="@((int)CheckClearingStatus.Bounced)" />
+                                    <button type="submit" class="btn-danger btn-sm" title="Marcar rechazado">
+                                        <i class="fa-solid fa-xmark"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>
+
+<!-- Ranking de Deuda por Proveedor -->
+<div class="glass-panel">
+    <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+        <i class="fa-solid fa-ranking-star"></i> Resumen de Deuda por Proveedor
+    </h3>
+    @if (!Model.TopDebtors.Any())
+    {
+        <div style="text-align: center; padding: 1.5rem; color: #10b981;">Todas las cuentas de proveedores están saldadas.</div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Proveedor</th>
+                        <th style="text-align: center;">Fact. Impagas</th>
+                        <th>Próx. Vto.</th>
+                        <th style="text-align: right;">Vencido</th>
+                        <th style="text-align: right;">Saldo Total</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in Model.TopDebtors)
+                    {
+                        <tr>
+                            <td>
+                                <a asp-action="Details" asp-route-id="@row.SupplierId" style="font-weight: 700; color: var(--text-main); text-decoration: none;">@row.SupplierName</a>
+                                <div style="font-size: 0.75rem; color: var(--text-muted);">CUIT: @(row.TaxId ?? "-")</div>
+                            </td>
+                            <td style="text-align: center;"><span class="gq-badge gq-badge-neutral">@row.UnpaidCount</span></td>
+                            <td>@(row.NextDueDate?.ToString("dd/MM/yyyy") ?? "-")</td>
+                            <td style="text-align: right; color: @(row.OverdueAmount > 0 ? "#ef4444" : "var(--text-muted)"); font-weight: @(row.OverdueAmount > 0 ? "700" : "400");">
+                                $@row.OverdueAmount.ToString("N2")
+                            </td>
+                            <td style="text-align: right; font-weight: 800; color: #ef4444;">$@row.Balance.ToString("N2")</td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <a asp-action="Details" asp-route-id="@row.SupplierId" class="btn-secondary btn-sm">Cuenta</a>
+                                <a asp-controller="PaymentReceipts" asp-action="Create" asp-route-supplierId="@row.SupplierId" class="btn-primary btn-sm" style="background:#10b981;">Pagar</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

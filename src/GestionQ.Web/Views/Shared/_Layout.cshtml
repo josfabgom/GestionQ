@@ -51,6 +51,10 @@
 
     bool isScaleSection = string.Equals(currentController, "Labels", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "Scale", StringComparison.OrdinalIgnoreCase);
+
+    bool isPurchasesSection = string.Equals(currentController, "Purchases", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Suppliers", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "PaymentReceipts", StringComparison.OrdinalIgnoreCase);
 }
 
 <!DOCTYPE html>
@@ -202,12 +206,48 @@
                             </a>
                         </li>
                     }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View) || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.SupplierPayments.View))
                     {
                         <li>
-                            <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
-                                <i class="fa-solid fa-truck-ramp-box"></i> Compras (Ingreso)
-                            </a>
+                            <details class="sidebar-dropdown" @(isPurchasesSection ? "open" : "")>
+                                <summary>
+                                    <span style="display:flex;align-items:center;gap:0.65rem;">
+                                        <i class="fa-solid fa-truck-ramp-box"></i> Compras y Proveedores
+                                    </span>
+                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                </summary>
+                                <ul class="nav-links sidebar-sublinks">
+                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
+                                    {
+                                        <li>
+                                            <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
+                                                <i class="fa-solid fa-file-invoice"></i> Facturas de Compra
+                                            </a>
+                                        </li>
+                                    }
+                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.Purchases.View))
+                                    {
+                                        <li>
+                                            <a asp-controller="Suppliers" asp-action="Index" class="@IsActive("Suppliers", "Index")">
+                                                <i class="fa-solid fa-truck-field"></i> Proveedores y Ctas.
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="Suppliers" asp-action="AccountsPayable" class="@IsActive("Suppliers", "AccountsPayable")">
+                                                <i class="fa-solid fa-calendar-check"></i> Cuentas a Pagar
+                                            </a>
+                                        </li>
+                                    }
+                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.SupplierPayments.View))
+                                    {
+                                        <li>
+                                            <a asp-controller="PaymentReceipts" asp-action="Index" class="@IsActive("PaymentReceipts")">
+                                                <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                            </details>
                         </li>
                     }
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
@@ -540,8 +580,12 @@
             { title: 'Nuevo Producto', url: '/Products/Create', icon: 'fa-plus', group: 'Acciones' },
             { title: 'Gestión de Precios', url: '/Prices/Index', icon: 'fa-tags', group: 'Módulos' },
             { title: 'Comparar Precios entre Sucursales', url: '/Prices/Compare', icon: 'fa-table-columns', group: 'Módulos' },
-            { title: 'Compras (Ingreso Mercadería)', url: '/Purchases/Index', icon: 'fa-truck-ramp-box', group: 'Módulos' },
-            { title: 'Nueva Compra', url: '/Purchases/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Compras (Facturas de Proveedores)', url: '/Purchases/Index', icon: 'fa-file-invoice', group: 'Compras' },
+            { title: 'Cargar Factura de Compra', url: '/Purchases/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Proveedores y Cuentas Corrientes', url: '/Suppliers/Index', icon: 'fa-truck-field', group: 'Compras' },
+            { title: 'Cuentas a Pagar y Vencimientos', url: '/Suppliers/AccountsPayable', icon: 'fa-calendar-check', group: 'Compras' },
+            { title: 'Órdenes de Pago a Proveedores', url: '/PaymentReceipts/Index', icon: 'fa-file-invoice-dollar', group: 'Compras' },
+            { title: 'Emitir Orden de Pago', url: '/PaymentReceipts/Create', icon: 'fa-money-bill-transfer', group: 'Acciones' },
             { title: 'Transferencias entre Sucursales', url: '/StockTransfers/Index', icon: 'fa-right-left', group: 'Módulos' },
             { title: 'Nueva Transferencia de Stock', url: '/StockTransfers/Create', icon: 'fa-right-left', group: 'Acciones' },
             { title: 'Sucursales', url: '/Branches/Index', icon: 'fa-store', group: 'Módulos' },

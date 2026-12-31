@@ -128,16 +128,34 @@ namespace GestionQ.Web.Controllers
 
             var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
             var products = await _context.Products
+                .AsNoTracking()
                 .Include(p => p.BranchProducts)
+                .Include(p => p.VatRate)
                 .Where(p => p.IsActive && (p.Name.Contains(q) || (p.Barcode != null && p.Barcode.Contains(q)) || p.InternalCode.ToString().Contains(q)))
-                .Take(10)
+                .Take(12)
                 .ToListAsync();
+
+            var productIds = products.Select(p => p.Id).ToList();
+            var latestCosts = await _context.ProductPrices
+                .AsNoTracking()
+                .Where(pp => productIds.Contains(pp.ProductId))
+                .OrderByDescending(pp => pp.UpdateDate)
+                .ToListAsync();
+
+            var costMap = latestCosts
+                .GroupBy(pp => pp.ProductId)
+                .ToDictionary(g => g.Key, g => g.First().BaseCost);
 
             var result = products.Select(p =>
             {
                 var bp = currentBranchId.HasValue
                     ? p.BranchProducts.FirstOrDefault(x => x.BranchId == currentBranchId.Value)
-                    : null;
+                    : p.BranchProducts.FirstOrDefault();
+
+                decimal baseCost = bp != null && bp.BaseCost > 0
+                    ? bp.BaseCost
+                    : (costMap.TryGetValue(p.Id, out var c) ? c : 0m);
+
                 return new
                 {
                     p.Id,
@@ -146,6 +164,8 @@ namespace GestionQ.Web.Controllers
                     p.InternalCode,
                     Price = bp != null ? bp.Price : p.Price,
                     Stock = bp != null ? bp.Stock : p.Stock,
+                    BaseCost = baseCost,
+                    VatRate = p.VatRate?.Rate ?? 21m,
                     p.IsPesable
                 };
             });

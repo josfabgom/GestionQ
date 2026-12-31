@@ -150,6 +150,167 @@ namespace GestionQ.Web.Services
             {
                 _logger.LogError(ex, "Error corriendo corrección histórica de Caja Central.");
             }
+
+            try
+            {
+                await EnsurePurchasesAndSupplierPaymentsDataAsync(dbContext, stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error normalizando datos históricos de Compras y Pagos a Proveedores.");
+            }
+        }
+
+        private static async Task EnsurePurchasesAndSupplierPaymentsDataAsync(
+            ApplicationDbContext dbContext,
+            CancellationToken stoppingToken)
+        {
+            var marker = await dbContext.SystemSettings
+                .FirstOrDefaultAsync(s => s.Key == "PurchasesV2BackfillDone", stoppingToken);
+            if (marker != null && marker.Value == "true") return;
+
+            var mainBranchId = await dbContext.Branches
+                .OrderByDescending(b => b.IsMainBranch)
+                .ThenBy(b => b.Id)
+                .Select(b => (int?)b.Id)
+                .FirstOrDefaultAsync(stoppingToken);
+
+            // 1. Backfill de campos nuevos en Purchases históricos
+            var legacyPurchases = await dbContext.Purchases
+                .Where(p => p.InvoiceDate.Year < 2000 || (p.NetAmount == 0 && p.TotalAmount > 0 && p.ExemptAmount == 0))
+                .ToListAsync(stoppingToken);
+
+            foreach (var p in legacyPurchases)
+            {
+                if (p.InvoiceDate.Year < 2000) p.InvoiceDate = p.Date.Date;
+                if (p.NetAmount == 0 && p.TotalAmount > 0 && p.ExemptAmount == 0)
+                {
+                    p.NetAmount = p.TotalAmount;
+                }
+            }
+
+            // 2. Backfill de PaymentReceipts históricos (crear Lines y Allocations faltantes)
+            var legacyReceipts = await dbContext.PaymentReceipts
+                .Include(r => r.Lines)
+                .Include(r => r.Allocations)
+                .ToListAsync(stoppingToken);
+
+            foreach (var r in legacyReceipts)
+            {
+                if (r.PaymentDate.Year < 2000) r.PaymentDate = r.Date.Date;
+                if (r.BranchId == null && mainBranchId.HasValue) r.BranchId = mainBranchId;
+
+                if (!r.Lines.Any() && r.PaymentMethodId.HasValue)
+                {
+                    r.Lines.Add(new GestionQ.Domain.Entities.PaymentReceiptLine
+                    {
+                        PaymentMethodId = r.PaymentMethodId.Value,
+                        Amount = r.Amount,
+                        ReferenceNumber = r.ReferenceNumber,
+                        CheckNumber = r.CheckNumber,
+                        CheckBank = r.CheckBank,
+                        CheckDueDate = r.CheckDueDate,
+                        CheckStatus = string.IsNullOrWhiteSpace(r.CheckNumber)
+                            ? GestionQ.Domain.Entities.CheckClearingStatus.None
+                            : GestionQ.Domain.Entities.CheckClearingStatus.Pending,
+                        AffectsCentralCash = true
+                    });
+                }
+
+                if (!r.Allocations.Any() && r.PurchaseId.HasValue)
+                {
+                    r.Allocations.Add(new GestionQ.Domain.Entities.PaymentReceiptAllocation
+                    {
+                        PurchaseId = r.PurchaseId.Value,
+                        AmountApplied = r.Amount
+                    });
+                }
+                else if (!r.Allocations.Any() && r.SupplierId.HasValue)
+                {
+                    r.UnallocatedAmount = r.Amount;
+                }
+            }
+
+            // 3. Migrar registros legacy de SupplierPayments hacia PaymentReceipts
+            var legacySupplierPayments = await dbContext.SupplierPayments
+                .AsNoTracking()
+                .OrderBy(sp => sp.Id)
+                .ToListAsync(stoppingToken);
+
+            if (legacySupplierPayments.Any())
+            {
+                int nextOpId = (await dbContext.PaymentReceipts.MaxAsync(r => (int?)r.Id, stoppingToken) ?? 0) + 1;
+                foreach (var sp in legacySupplierPayments)
+                {
+                    string markerNote = $"[Migrado SupplierPayment #{sp.Id}]";
+                    bool alreadyMigrated = await dbContext.PaymentReceipts
+                        .AnyAsync(r => r.Notes != null && r.Notes.Contains(markerNote), stoppingToken);
+                    if (alreadyMigrated) continue;
+
+                    var pr = new GestionQ.Domain.Entities.PaymentReceipt
+                    {
+                        ReceiptNumber = $"OP-{nextOpId:D6}",
+                        Date = sp.Date,
+                        PaymentDate = sp.Date.Date,
+                        Amount = sp.Amount,
+                        UnallocatedAmount = sp.PurchaseId.HasValue ? 0m : sp.Amount,
+                        Concept = sp.PurchaseId.HasValue
+                            ? $"Pago a proveedor (Factura #{sp.PurchaseId})"
+                            : "Pago a cuenta corriente de proveedor",
+                        SupplierId = sp.SupplierId,
+                        PurchaseId = sp.PurchaseId,
+                        BranchId = mainBranchId,
+                        PaymentMethodId = sp.PaymentMethodId,
+                        ReferenceNumber = sp.ReferenceNumber,
+                        CheckNumber = sp.CheckNumber,
+                        CheckBank = sp.CheckBank,
+                        CheckDueDate = sp.CheckDueDate,
+                        Notes = string.IsNullOrWhiteSpace(sp.Notes) ? markerNote : $"{sp.Notes} {markerNote}",
+                        Status = GestionQ.Domain.Entities.PaymentReceiptStatus.Active
+                    };
+
+                    pr.Lines.Add(new GestionQ.Domain.Entities.PaymentReceiptLine
+                    {
+                        PaymentMethodId = sp.PaymentMethodId,
+                        Amount = sp.Amount,
+                        ReferenceNumber = sp.ReferenceNumber,
+                        CheckNumber = sp.CheckNumber,
+                        CheckBank = sp.CheckBank,
+                        CheckDueDate = sp.CheckDueDate,
+                        CheckStatus = string.IsNullOrWhiteSpace(sp.CheckNumber)
+                            ? GestionQ.Domain.Entities.CheckClearingStatus.None
+                            : GestionQ.Domain.Entities.CheckClearingStatus.Pending,
+                        AffectsCentralCash = false // Los pagos legacy en SupplierPayments nunca descontaron Caja Central
+                    });
+
+                    if (sp.PurchaseId.HasValue)
+                    {
+                        pr.Allocations.Add(new GestionQ.Domain.Entities.PaymentReceiptAllocation
+                        {
+                            PurchaseId = sp.PurchaseId.Value,
+                            AmountApplied = sp.Amount
+                        });
+                    }
+
+                    dbContext.PaymentReceipts.Add(pr);
+                    nextOpId++;
+                }
+            }
+
+            if (marker == null)
+            {
+                dbContext.SystemSettings.Add(new GestionQ.Domain.Entities.SystemSetting
+                {
+                    Key = "PurchasesV2BackfillDone",
+                    Value = "true"
+                });
+            }
+            else
+            {
+                marker.Value = "true";
+            }
+
+            await dbContext.SaveChangesAsync(stoppingToken);
         }
 
         private static async Task EnsureMultiBranchDataAsync(

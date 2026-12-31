@@ -84,11 +84,17 @@ namespace GestionQ.Web.Controllers
                 moduleName = moduleName.Replace("Customers", "Clientes");
                 moduleName = moduleName.Replace("Sales", "Ventas");
                 moduleName = moduleName.Replace("Purchases", "Compras");
+                moduleName = moduleName.Replace("Suppliers", "Proveedores");
+                moduleName = moduleName.Replace("SupplierPayments", "Pagos a Proveedores");
                 moduleName = moduleName.Replace("CashRegisters", "Cajas");
                 moduleName = moduleName.Replace("Config", "Configuración");
                 moduleName = moduleName.Replace("Users", "Usuarios");
                 moduleName = moduleName.Replace("Roles", "Roles");
                 moduleName = moduleName.Replace("ElectronicInvoices", "Facturación Electrónica");
+                moduleName = moduleName.Replace("Branches", "Sucursales");
+                moduleName = moduleName.Replace("Transfers", "Transferencias");
+                moduleName = moduleName.Replace("Promotions", "Promociones");
+                moduleName = moduleName.Replace("Statistics", "Estadísticas");
 
                 // Acciones para mostrar
                 var actionName = parts.Length > 2 ? parts[2] : "";

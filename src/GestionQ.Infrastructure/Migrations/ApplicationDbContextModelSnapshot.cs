@@ -649,6 +649,19 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CancelledByUserId")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CheckBank")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -671,7 +684,10 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<string>("Notes")
                         .HasColumnType("nvarchar(max)");
 
-                    b.Property<int>("PaymentMethodId")
+                    b.Property<DateTime>("PaymentDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("PaymentMethodId")
                         .HasColumnType("int");
 
                     b.Property<int?>("PurchaseId")
@@ -686,13 +702,21 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
                     b.Property<int?>("SupplierId")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("UnallocatedAmount")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("UserId")
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("PaymentMethodId");
 
@@ -703,6 +727,86 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("PaymentReceipts");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceiptAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("AmountApplied")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("PaymentReceiptId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PurchaseId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentReceiptId");
+
+                    b.HasIndex("PurchaseId");
+
+                    b.ToTable("PaymentReceiptAllocations");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceiptLine", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AffectsCentralCash")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("CheckBank")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("CheckClearedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("CheckDueDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CheckNumber")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("CheckStatus")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("PaymentMethodId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("PaymentReceiptId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReferenceNumber")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PaymentMethodId");
+
+                    b.HasIndex("PaymentReceiptId");
+
+                    b.ToTable("PaymentReceiptLines");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.PointOfSale", b =>
@@ -1040,14 +1144,54 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<bool>("AffectsStock")
+                        .HasColumnType("bit");
+
                     b.Property<int?>("BranchId")
                         .HasColumnType("int");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<DateTime?>("CancelledAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CancelledByUserId")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("CostsIncludeVat")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
 
+                    b.Property<decimal>("DiscountAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("DocumentType")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DueDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("ExemptAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("ImageUrl")
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<decimal>("InternalTaxesAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("InvoiceDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("NetAmount")
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<string>("Notes")
                         .HasColumnType("nvarchar(max)");
@@ -1055,9 +1199,22 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("PaidAmount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int>("PaymentCondition")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("PerceptionsAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("PointOfSale")
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
                     b.Property<string>("ReferenceNumber")
                         .HasMaxLength(50)
                         .HasColumnType("nvarchar(50)");
+
+                    b.Property<int?>("RelatedPurchaseId")
+                        .HasColumnType("int");
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
@@ -1068,13 +1225,24 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("TotalAmount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<string>("VoucherLetter")
-                        .HasMaxLength(1)
-                        .HasColumnType("nvarchar(1)");
+                        .HasMaxLength(2)
+                        .HasColumnType("nvarchar(2)");
+
+                    b.Property<string>("VoucherNumber")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
 
                     b.HasKey("Id");
 
                     b.HasIndex("BranchId");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("RelatedPurchaseId");
 
                     b.HasIndex("SupplierId");
 
@@ -1089,6 +1257,13 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<decimal>("DiscountPercent")
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<int>("ProductId")
                         .HasColumnType("int");
 
@@ -1102,6 +1277,12 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("decimal(18,2)");
 
                     b.Property<decimal>("UnitCost")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("VatAmount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("VatRate")
                         .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
@@ -1427,6 +1608,18 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("Balance")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("BankAlias")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("BankName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("CbuCvu")
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
                     b.Property<string>("City")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -1434,6 +1627,12 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<string>("ContactPerson")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal?>("CreditLimit")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("DefaultPaymentTermDays")
+                        .HasColumnType("int");
 
                     b.Property<string>("Email")
                         .HasMaxLength(100)
@@ -1446,6 +1645,10 @@ namespace GestionQ.Infrastructure.Migrations
                         .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("Phone")
                         .HasMaxLength(50)
@@ -1463,6 +1666,55 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasIndex("TaxConditionId");
 
                     b.ToTable("Suppliers");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.SupplierAccountAdjustment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Concept")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("SupplierId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("SupplierAccountAdjustments");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.SupplierPayment", b =>
@@ -1515,6 +1767,43 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasIndex("SupplierId");
 
                     b.ToTable("SupplierPayments");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.SupplierProductMapping", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("LastUsedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SupplierDescriptionNormalized")
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("SupplierSku")
+                        .HasMaxLength(60)
+                        .HasColumnType("nvarchar(60)");
+
+                    b.Property<decimal>("UnitsPerPack")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("SupplierId", "SupplierSku");
+
+                    b.ToTable("SupplierProductMappings");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.SystemSetting", b =>
@@ -1979,23 +2268,31 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceipt", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.PaymentMethod", "PaymentMethod")
                         .WithMany()
                         .HasForeignKey("PaymentMethodId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("GestionQ.Domain.Entities.Purchase", "Purchase")
                         .WithMany()
-                        .HasForeignKey("PurchaseId");
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("GestionQ.Domain.Entities.Supplier", "Supplier")
-                        .WithMany()
-                        .HasForeignKey("SupplierId");
+                        .WithMany("PaymentReceipts")
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("PaymentMethod");
 
@@ -2004,6 +2301,44 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("Supplier");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceiptAllocation", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.PaymentReceipt", "PaymentReceipt")
+                        .WithMany("Allocations")
+                        .HasForeignKey("PaymentReceiptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.Purchase", "Purchase")
+                        .WithMany("PaymentAllocations")
+                        .HasForeignKey("PurchaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("PaymentReceipt");
+
+                    b.Navigation("Purchase");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceiptLine", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.PaymentMethod", "PaymentMethod")
+                        .WithMany()
+                        .HasForeignKey("PaymentMethodId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.PaymentReceipt", "PaymentReceipt")
+                        .WithMany("Lines")
+                        .HasForeignKey("PaymentReceiptId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PaymentMethod");
+
+                    b.Navigation("PaymentReceipt");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.PointOfSale", b =>
@@ -2104,6 +2439,16 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasForeignKey("BranchId")
                         .OnDelete(DeleteBehavior.Restrict);
 
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("GestionQ.Domain.Entities.Purchase", "RelatedPurchase")
+                        .WithMany()
+                        .HasForeignKey("RelatedPurchaseId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("GestionQ.Domain.Entities.Supplier", "Supplier")
                         .WithMany("Purchases")
                         .HasForeignKey("SupplierId")
@@ -2111,6 +2456,10 @@ namespace GestionQ.Infrastructure.Migrations
                         .IsRequired();
 
                     b.Navigation("Branch");
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("RelatedPurchase");
 
                     b.Navigation("Supplier");
                 });
@@ -2309,6 +2658,31 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("TaxCondition");
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.SupplierAccountAdjustment", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GestionQ.Domain.Entities.Supplier", "Supplier")
+                        .WithMany("Adjustments")
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("Supplier");
+
+                    b.Navigation("User");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.SupplierPayment", b =>
                 {
                     b.HasOne("GestionQ.Domain.Entities.PaymentMethod", "PaymentMethod")
@@ -2330,6 +2704,25 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("PaymentMethod");
 
                     b.Navigation("Purchase");
+
+                    b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.SupplierProductMapping", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.Supplier", "Supplier")
+                        .WithMany()
+                        .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
 
                     b.Navigation("Supplier");
                 });
@@ -2427,6 +2820,13 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("SubCategories");
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceipt", b =>
+                {
+                    b.Navigation("Allocations");
+
+                    b.Navigation("Lines");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.PointOfSale", b =>
                 {
                     b.Navigation("CashRegisters");
@@ -2451,6 +2851,8 @@ namespace GestionQ.Infrastructure.Migrations
             modelBuilder.Entity("GestionQ.Domain.Entities.Purchase", b =>
                 {
                     b.Navigation("Items");
+
+                    b.Navigation("PaymentAllocations");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Sale", b =>
@@ -2474,6 +2876,10 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Supplier", b =>
                 {
+                    b.Navigation("Adjustments");
+
+                    b.Navigation("PaymentReceipts");
+
                     b.Navigation("Payments");
 
                     b.Navigation("Purchases");

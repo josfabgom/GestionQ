@@ -1,152 +1,545 @@
-﻿@model GestionQ.Domain.Entities.PaymentReceipt
-
+﻿@using GestionQ.Domain.Entities
 @{
-    ViewData["Title"] = "Registrar Orden de Pago";
+    ViewData["Title"] = "Emitir Orden de Pago";
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new();
+    var paymentMethods = ViewBag.PaymentMethods as List<PaymentMethod> ?? new();
+    var branches = ViewBag.Branches as List<Branch> ?? new();
+    int defBranchId = (int)(ViewBag.DefaultBranchId ?? 1);
+    int? preselectedSupplierId = ViewBag.PreselectedSupplierId as int?;
+    var preselectedPurchaseIds = ViewBag.PreselectedPurchaseIds as List<int> ?? new();
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title" style="margin-bottom: 0;">Emitir Orden de Pago</h1>
-    <a asp-action="Index" class="btn-secondary">Volver al Listado</a>
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Emitir Orden de Pago</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Cancelá una o múltiples facturas, combiná medios de pago y actualizá Caja Central automáticamente.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Index" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Volver al Listado</a>
+    </div>
 </div>
 
-<div class="glass-panel" style="max-width: 800px; margin: 0 auto;">
-    <p style="opacity: 0.8; margin-bottom: 1.5rem;">Todo pago registrado aquí generará un <strong style="color: #ef4444;">Egreso</strong> automático de la <strong>Caja Central</strong>.</p>
-    
-    @if (ViewBag.SupplierBalance != null)
-    {
-        <div style="margin-bottom: 1.5rem; padding: 1rem; background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.3); border-radius: 8px;">
-            Deuda actual con Proveedor: <strong style="color: #ef4444; font-size: 1.2rem;">@(((decimal)ViewBag.SupplierBalance).ToString("C2"))</strong>
+<div style="display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(320px, 1fr); gap: 1.25rem; align-items: start;">
+    <!-- Izquierda: Datos + Imputación de Facturas + Medios de Pago -->
+    <div>
+        <!-- Cabecera OP -->
+        <div class="glass-panel">
+            <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                <i class="fa-solid fa-user-tie"></i> Beneficiario y Datos Generales
+            </h3>
+
+            <div style="display: grid; grid-template-columns: 1.4fr 1fr 160px; gap: 0.85rem;">
+                <div class="form-group">
+                    <label>Proveedor</label>
+                    <select id="SupplierId" class="form-control" onchange="loadSupplierInfo()">
+                        <option value="">-- Pago Libre / Gasto General (Sin Proveedor) --</option>
+                        @foreach (var s in suppliers)
+                        {
+                            <option value="@s.Id" selected="@(preselectedSupplierId == s.Id ? "selected" : null)">
+                                @s.Name @(s.Balance > 0.01m ? $"[Debe: ${s.Balance:N2}]" : "")
+                            </option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Sucursal (Caja Central)</label>
+                    <select id="BranchId" class="form-control">
+                        @foreach (var b in branches)
+                        {
+                            <option value="@b.Id" selected="@(b.Id == defBranchId ? "selected" : null)">@b.Code - @b.Name</option>
+                        }
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label>Fecha de Pago *</label>
+                    <input type="date" id="PaymentDate" class="form-control" value="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                </div>
+            </div>
+
+            <!-- Tarjeta de Datos del Proveedor (CBU / Saldo) -->
+            <div id="supplierInfoCard" style="display:none; margin-bottom: 1rem; padding: 0.9rem 1.05rem; border-radius: 10px; background: var(--bg-panel-elevated); border: 1px solid var(--border-strong);">
+                <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.75rem;">
+                    <div>
+                        <div style="font-weight:700; font-size:1rem; color: var(--text-main);" id="supNameDisplay"></div>
+                        <div style="font-size:0.8rem; color:var(--text-muted);" id="supTaxDisplay"></div>
+                    </div>
+                    <div style="text-align:right;">
+                        <div style="font-size:0.74rem; color:var(--text-muted);">Saldo Cuenta Corriente</div>
+                        <div style="font-size:1.35rem; font-weight:800;" id="supBalanceDisplay">$0.00</div>
+                    </div>
+                </div>
+                <div id="supBankRow" style="display:none; margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px solid var(--border); font-size: 0.82rem; display:flex; flex-wrap:wrap; gap:1rem; align-items:center;">
+                    <span><i class="fa-solid fa-building-columns" style="color: var(--accent);"></i> <strong id="supBankName"></strong></span>
+                    <span id="supCbuWrap" style="display:none;">CBU/CVU: <code id="supCbu"></code> <button type="button" class="btn-secondary btn-sm" onclick="copyText(document.getElementById('supCbu').innerText)">Copiar</button></span>
+                    <span id="supAliasWrap" style="display:none;">Alias: <code id="supAlias"></code> <button type="button" class="btn-secondary btn-sm" onclick="copyText(document.getElementById('supAlias').innerText)">Copiar</button></span>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-bottom: 0;">
+                <label>Concepto de la Orden de Pago *</label>
+                <input type="text" id="Concept" class="form-control" placeholder="Ej: Pago facturas pendientes, Pago Edesur, Anticipo..." required />
+            </div>
         </div>
+
+        <!-- Imputación de Facturas Pendientes -->
+        <div class="glass-panel" id="invoicesPanel" style="display: none;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin: 0;">
+                    <i class="fa-solid fa-list-check"></i> Comprobantes Pendientes de Pago
+                </h3>
+                <div style="display:flex; gap:0.4rem;">
+                    <button type="button" onclick="selectAllInvoices(true)" class="btn-secondary btn-sm">Marcar Todas</button>
+                    <button type="button" onclick="selectOverdueInvoices()" class="btn-secondary btn-sm" style="color:#ef4444;">Solo Vencidas</button>
+                    <button type="button" onclick="selectAllInvoices(false)" class="btn-secondary btn-sm">Ninguna</button>
+                </div>
+            </div>
+
+            <div id="invoicesContainer"></div>
+        </div>
+
+        <!-- Medios de Pago Mixtos -->
+        <div class="glass-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.9rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin: 0;">
+                    <i class="fa-solid fa-money-bill-wave"></i> Medios de Pago
+                </h3>
+                <div style="display:flex; gap:0.45rem;">
+                    <button type="button" onclick="syncFirstLineToAllocated()" class="btn-secondary btn-sm" title="Copiar el total de facturas seleccionadas al primer medio de pago">
+                        <i class="fa-solid fa-equals"></i> Igualar a Imputado
+                    </button>
+                    <button type="button" onclick="addPaymentLine()" class="btn-primary btn-sm">
+                        <i class="fa-solid fa-plus"></i> Agregar Medio de Pago
+                    </button>
+                </div>
+            </div>
+
+            <div id="paymentLinesContainer"></div>
+
+            <div class="form-group" style="margin-top: 1rem; margin-bottom: 0;">
+                <label>Observaciones Adicionales</label>
+                <textarea id="Notes" class="form-control" rows="2" placeholder="Notas internas o aclaraciones para el comprobante..."></textarea>
+            </div>
+        </div>
+    </div>
+
+    <!-- Derecha: Resumen y Confirmar -->
+    <div style="position: sticky; top: 74px;">
+        <div class="glass-panel">
+            <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                <i class="fa-solid fa-calculator"></i> Resumen de la Orden de Pago
+            </h3>
+
+            <div class="op-sum-row">
+                <span>Imputado a Comprobantes</span>
+                <strong id="sumAllocated">$0.00</strong>
+            </div>
+            <div class="op-sum-row">
+                <span>Anticipo / A Cuenta Cte.</span>
+                <strong id="sumUnallocated" style="color:#0ea5e9;">$0.00</strong>
+            </div>
+            <div class="op-sum-row">
+                <span>Egreso Caja Central</span>
+                <strong id="sumCentralCash" style="color:#f59e0b;">$0.00</strong>
+            </div>
+
+            <div style="background: var(--bg-panel-elevated); border: 1px solid var(--border-strong); padding: 1rem; border-radius: 10px; margin-top: 0.85rem;">
+                <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.25rem;">TOTAL ORDEN DE PAGO</div>
+                <div style="font-size: 1.65rem; font-weight: 800; color: #10b981;" id="sumTotalPaid">$0.00</div>
+            </div>
+
+            <div id="balanceWarning" style="display:none; margin-top:0.75rem; padding:0.7rem; border-radius:8px; background:rgba(239,68,68,0.12); border:1px solid rgba(239,68,68,0.35); color:#ef4444; font-size:0.82rem;"></div>
+
+            <button id="btnSubmitOp" type="button" onclick="submitPaymentReceipt()" class="btn-primary" style="width:100%; margin-top:1.15rem; padding:0.85rem; font-size:1rem; background:#10b981;">
+                <i class="fa-solid fa-file-invoice-dollar"></i> Emitir Orden de Pago
+            </button>
+        </div>
+    </div>
+</div>
+
+@Html.AntiForgeryToken()
+
+<style>
+    .op-sum-row { display:flex; justify-content:space-between; font-size:0.88rem; margin-bottom:0.55rem; color:var(--text-secondary); }
+    .pay-line-card { padding: 0.9rem; border-radius: 10px; background: var(--bg-panel-elevated); border: 1px solid var(--border); margin-bottom: 0.75rem; }
+    @@media (max-width: 1024px) {
+        div[style*="grid-template-columns: minmax(0, 1.85fr)"] { grid-template-columns: 1fr !important; }
     }
-
-    <form asp-action="Create" method="post">
-        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom: 1rem; color: #ef4444;"></div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem;">
-            <div>
-                <label asp-for="SupplierId" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                <select asp-for="SupplierId" id="SupplierId" class="form-control" asp-items="ViewBag.Suppliers" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;">
-                    <option value="">-- Pago Libre / Gasto General --</option>
-                </select>
-                <span style="font-size: 0.75rem; opacity: 0.7; margin-top: 0.3rem; display: block;">Si seleccionas un proveedor, se descontará de su saldo.</span>
-            </div>
-
-            <div id="purchaseContainer" style="@(Model.SupplierId.HasValue ? "" : "display: none;")">
-                <label asp-for="PurchaseId" class="control-label" style="display: block; margin-bottom: 0.5rem;">Factura Asignada</label>
-                <select asp-for="PurchaseId" id="PurchaseId" class="form-control" asp-items="ViewBag.UnpaidPurchases" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;">
-                    <option value="">-- Pago a Cuenta Corriente (Global) --</option>
-                </select>
-            </div>
-        </div>
-
-        <div style="margin-bottom: 1.5rem;">
-            <label asp-for="Concept" class="control-label" style="display: block; margin-bottom: 0.5rem;">Concepto del Pago</label>
-            <input asp-for="Concept" class="form-control" placeholder="Ej: Pago Factura X, Pago Edesur, Adelanto Sueldo..." style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" required />
-            <span asp-validation-for="Concept" class="text-danger" style="color: #ef4444; font-size: 0.8rem;"></span>
-        </div>
-
-        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-bottom: 1.5rem;">
-            <div>
-                <label asp-for="Amount" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                <div style="position: relative;">
-                    <span style="position: absolute; left: 1rem; top: 50%; transform: translateY(-50%); opacity: 0.5;">$</span>
-                    <input asp-for="Amount" type="number" step="0.01" class="form-control" style="width: 100%; padding: 0.8rem 0.8rem 0.8rem 2rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" required />
-                </div>
-                <span asp-validation-for="Amount" class="text-danger" style="color: #ef4444; font-size: 0.8rem;"></span>
-            </div>
-
-            <div>
-                <label asp-for="PaymentMethodId" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                <select asp-for="PaymentMethodId" id="PaymentMethodId" class="form-control" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" required>
-                    <option value="">-- Seleccionar Medio de Pago --</option>
-                    @foreach (var pm in ViewBag.PaymentMethods)
-                    {
-                        <option value="@pm.Id" data-name="@pm.Name.ToLower()">@pm.Name</option>
-                    }
-                </select>
-                <span asp-validation-for="PaymentMethodId" class="text-danger" style="color: #ef4444; font-size: 0.8rem;"></span>
-            </div>
-        </div>
-
-        <div id="transferFields" style="display: none; margin-bottom: 1.5rem; padding: 1.5rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
-            <label asp-for="ReferenceNumber" class="control-label" style="display: block; margin-bottom: 0.5rem;">Nro. de Transferencia / Comprobante</label>
-            <input asp-for="ReferenceNumber" class="form-control" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" />
-        </div>
-
-        <div id="checkFields" style="display: none; margin-bottom: 1.5rem; padding: 1.5rem; background: rgba(255,255,255,0.05); border-radius: 8px;">
-            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem;">
-                <div>
-                    <label asp-for="CheckNumber" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                    <input asp-for="CheckNumber" class="form-control" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" />
-                </div>
-                <div>
-                    <label asp-for="CheckBank" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                    <input asp-for="CheckBank" class="form-control" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" />
-                </div>
-                <div>
-                    <label asp-for="CheckDueDate" class="control-label" style="display: block; margin-bottom: 0.5rem;"></label>
-                    <input asp-for="CheckDueDate" type="date" class="form-control" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;" />
-                </div>
-            </div>
-        </div>
-
-        <div style="margin-bottom: 2rem;">
-            <label asp-for="Notes" class="control-label" style="display: block; margin-bottom: 0.5rem;">Observaciones / Notas adicionales</label>
-            <textarea asp-for="Notes" class="form-control" rows="2" style="width: 100%; padding: 0.8rem; border-radius: 8px; border: 1px solid rgba(255,255,255,0.2); background: rgba(0,0,0,0.2); color: white;"></textarea>
-        </div>
-
-        <div style="text-align: right;">
-            <button type="submit" class="btn-primary" style="padding: 0.8rem 2rem; font-size: 1.1rem; background: #10b981; border: none;"><i class="fa-solid fa-file-invoice-dollar"></i> Generar Orden de Pago</button>
-        </div>
-    </form>
-</div>
+</style>
 
 @section Scripts {
-    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
     <script>
-        document.addEventListener("DOMContentLoaded", function () {
-            var methodSelect = document.getElementById("PaymentMethodId");
-            var transferFields = document.getElementById("transferFields");
-            var checkFields = document.getElementById("checkFields");
-            var supplierSelect = document.getElementById("SupplierId");
-            var purchaseContainer = document.getElementById("purchaseContainer");
+        const paymentMethods = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(paymentMethods.Select(m => new { id = m.Id, name = m.Name })));
+        const preselectedPurchaseIds = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(preselectedPurchaseIds));
 
-            function toggleFields() {
-                var selectedOption = methodSelect.options[methodSelect.selectedIndex];
-                var methodName = selectedOption ? selectedOption.getAttribute("data-name") : "";
-                
-                transferFields.style.display = "none";
-                checkFields.style.display = "none";
+        let unpaidInvoices = [];
+        let paymentLines = [];
 
-                if (methodName && (methodName.includes("transferencia") || methodName.includes("deposito"))) {
-                    transferFields.style.display = "block";
-                } else if (methodName && methodName.includes("cheque")) {
-                    checkFields.style.display = "block";
-                }
-            }
-            
-            function toggleSupplier() {
-                if(supplierSelect.value) {
-                    purchaseContainer.style.display = "block";
-                } else {
-                    purchaseContainer.style.display = "none";
-                    document.getElementById("PurchaseId").value = "";
-                }
-            }
+        function fmtMoney(val) {
+            return '$' + Number(val || 0).toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        }
 
-            methodSelect.addEventListener("change", toggleFields);
-            supplierSelect.addEventListener("change", function() {
-                // If they change supplier, we should probably reload the page to get the unpaid purchases of that supplier.
-                // For simplicity, we just submit the form via GET to reload with new supplierId.
-                if(this.value) {
-                    window.location.href = "?supplierId=" + this.value;
-                } else {
-                    window.location.href = "?";
-                }
+        function copyText(txt) {
+            navigator.clipboard.writeText(txt).then(() => showToast('Copiado al portapapeles: ' + txt, 'success'));
+        }
+
+        function addPaymentLine(initialAmount) {
+            const defaultPm = paymentMethods.find(m => m.name.toLowerCase().includes('efectivo')) || paymentMethods[0];
+            const isCash = defaultPm && defaultPm.name.toLowerCase().includes('efectivo');
+            paymentLines.push({
+                paymentMethodId: defaultPm ? defaultPm.id : '',
+                amount: initialAmount || 0,
+                referenceNumber: '',
+                checkNumber: '',
+                checkBank: '',
+                checkDueDate: '',
+                affectsCentralCash: isCash,
+                notes: ''
             });
-            
-            toggleFields(); // Initial run
+            renderPaymentLines();
+            updateSummary();
+        }
+
+        function removePaymentLine(idx) {
+            if (paymentLines.length <= 1) return;
+            paymentLines.splice(idx, 1);
+            renderPaymentLines();
+            updateSummary();
+        }
+
+        function onMethodChange(idx, pmId) {
+            const line = paymentLines[idx];
+            line.paymentMethodId = parseInt(pmId, 10) || '';
+            const pm = paymentMethods.find(m => m.id === line.paymentMethodId);
+            const name = (pm?.name || '').toLowerCase();
+            // Efectivo impacta Caja Central por defecto; cheques/transferencias se dejan configurables
+            line.affectsCentralCash = name.includes('efectivo');
+            renderPaymentLines();
+            updateSummary();
+        }
+
+        function renderPaymentLines() {
+            const container = document.getElementById('paymentLinesContainer');
+            container.innerHTML = '';
+
+            paymentLines.forEach((line, idx) => {
+                const pm = paymentMethods.find(m => m.id == line.paymentMethodId);
+                const pmName = (pm?.name || '').toLowerCase();
+                const isCheck = pmName.includes('cheque');
+                const isTransfer = pmName.includes('transfer') || pmName.includes('dep') || pmName.includes('mp') || pmName.includes('mercado');
+
+                const optionsHtml = paymentMethods.map(m =>
+                    `<option value="${m.id}" ${m.id == line.paymentMethodId ? 'selected' : ''}>${escapeHtml(m.name)}</option>`
+                ).join('');
+
+                const card = document.createElement('div');
+                card.className = 'pay-line-card';
+                card.innerHTML = `
+                    <div style="display:grid; grid-template-columns: 1.3fr 150px auto; gap:0.7rem; align-items:end;">
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:0.76rem;">Medio de Pago #${idx + 1}</label>
+                            <select class="form-control" onchange="onMethodChange(${idx}, this.value)">
+                                <option value="">-- Seleccionar --</option>
+                                ${optionsHtml}
+                            </select>
+                        </div>
+                        <div class="form-group" style="margin-bottom:0;">
+                            <label style="font-size:0.76rem;">Importe ($)</label>
+                            <input type="number" step="0.01" min="0" class="form-control" style="text-align:right; font-weight:700;" value="${line.amount}" oninput="paymentLines[${idx}].amount = parseFloat(this.value) || 0; updateSummary();" />
+                        </div>
+                        <div>
+                            ${paymentLines.length > 1 ? `<button type="button" onclick="removePaymentLine(${idx})" class="btn-danger btn-sm" title="Eliminar"><i class="fa-solid fa-trash"></i></button>` : ''}
+                        </div>
+                    </div>
+
+                    ${isTransfer ? `
+                    <div style="margin-top:0.65rem;">
+                        <label style="font-size:0.76rem; color:var(--text-muted);">N° Transferencia / Operación</label>
+                        <input type="text" class="form-control" value="${escapeHtml(line.referenceNumber)}" placeholder="Ej: CBU Ref / Comprobante" oninput="paymentLines[${idx}].referenceNumber = this.value;" />
+                    </div>` : ''}
+
+                    ${isCheck ? `
+                    <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:0.6rem; margin-top:0.65rem;">
+                        <div>
+                            <label style="font-size:0.75rem; color:var(--text-muted);">N° de Cheque *</label>
+                            <input type="text" class="form-control" value="${escapeHtml(line.checkNumber)}" oninput="paymentLines[${idx}].checkNumber = this.value;" />
+                        </div>
+                        <div>
+                            <label style="font-size:0.75rem; color:var(--text-muted);">Banco</label>
+                            <input type="text" class="form-control" value="${escapeHtml(line.checkBank)}" oninput="paymentLines[${idx}].checkBank = this.value;" />
+                        </div>
+                        <div>
+                            <label style="font-size:0.75rem; color:var(--text-muted);">Fecha de Cobro / Vto.</label>
+                            <input type="date" class="form-control" value="${line.checkDueDate}" oninput="paymentLines[${idx}].checkDueDate = this.value;" />
+                        </div>
+                    </div>` : ''}
+
+                    <div style="margin-top:0.65rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0.5rem;">
+                        <label style="display:inline-flex; align-items:center; gap:0.45rem; font-size:0.79rem; color:var(--text-secondary); cursor:pointer;">
+                            <input type="checkbox" ${line.affectsCentralCash ? 'checked' : ''} onchange="paymentLines[${idx}].affectsCentralCash = this.checked; updateSummary();" />
+                            <span>Registrar Egreso en Caja Central</span>
+                        </label>
+                        ${!isCheck && !isTransfer ? `<input type="text" class="form-control" style="max-width:220px; padding:0.3rem 0.5rem; font-size:0.78rem;" placeholder="Referencia opcional" value="${escapeHtml(line.referenceNumber)}" oninput="paymentLines[${idx}].referenceNumber = this.value;" />` : ''}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        async function loadSupplierInfo() {
+            const supplierId = document.getElementById('SupplierId').value;
+            const infoCard = document.getElementById('supplierInfoCard');
+            const invPanel = document.getElementById('invoicesPanel');
+            unpaidInvoices = [];
+
+            if (!supplierId) {
+                infoCard.style.display = 'none';
+                invPanel.style.display = 'none';
+                updateSummary();
+                return;
+            }
+
+            try {
+                const res = await fetch('/Suppliers/GetPaymentInfo/' + supplierId);
+                if (!res.ok) return;
+                const data = await res.json();
+
+                document.getElementById('supNameDisplay').innerText = data.name;
+                document.getElementById('supTaxDisplay').innerText = `CUIT: ${data.taxId || '-'} · ${data.taxCondition || 'Sin condición IVA'}`;
+                const balEl = document.getElementById('supBalanceDisplay');
+                balEl.innerText = fmtMoney(data.balance);
+                balEl.style.color = data.balance > 0.01 ? '#ef4444' : '#10b981';
+
+                const hasBank = data.bankName || data.cbuCvu || data.bankAlias;
+                const bankRow = document.getElementById('supBankRow');
+                bankRow.style.display = hasBank ? 'flex' : 'none';
+                document.getElementById('supBankName').innerText = data.bankName || 'Datos Bancarios';
+                document.getElementById('supCbuWrap').style.display = data.cbuCvu ? 'inline' : 'none';
+                document.getElementById('supCbu').innerText = data.cbuCvu || '';
+                document.getElementById('supAliasWrap').style.display = data.bankAlias ? 'inline' : 'none';
+                document.getElementById('supAlias').innerText = data.bankAlias || '';
+
+                infoCard.style.display = 'block';
+                invPanel.style.display = 'block';
+
+                unpaidInvoices = (data.unpaidPurchases || []).map(p => {
+                    const pre = preselectedPurchaseIds.includes(p.id);
+                    return {
+                        ...p,
+                        selected: pre,
+                        amountToApply: pre ? p.pendingAmount : 0
+                    };
+                });
+
+                renderInvoices();
+
+                // Auto-completar concepto y monto si hay preselección
+                const conceptInp = document.getElementById('Concept');
+                const selectedNow = unpaidInvoices.filter(x => x.selected);
+                if (selectedNow.length > 0) {
+                    const totalPre = selectedNow.reduce((s, x) => s + Number(x.amountToApply || 0), 0);
+                    conceptInp.value = selectedNow.length === 1
+                        ? `Pago ${selectedNow[0].documentLabel}`
+                        : `Pago ${selectedNow.length} comprobantes (${data.name})`;
+                    if (paymentLines.length > 0 && paymentLines[0].amount === 0) {
+                        paymentLines[0].amount = Number(totalPre.toFixed(2));
+                        renderPaymentLines();
+                    }
+                } else if (!conceptInp.value.trim()) {
+                    conceptInp.value = `Pago a cuenta corriente - ${data.name}`;
+                }
+
+                updateSummary();
+            } catch (e) {
+                showToast('Error al cargar los comprobantes del proveedor.', 'error');
+            }
+        }
+
+        function renderInvoices() {
+            const cont = document.getElementById('invoicesContainer');
+            if (unpaidInvoices.length === 0) {
+                cont.innerHTML = '<div style="text-align:center; padding:1.25rem; color:var(--text-muted); font-size:0.86rem;">Este proveedor no tiene facturas impagas. Podés registrar un anticipo o pago a cuenta corriente.</div>';
+                return;
+            }
+
+            let rows = unpaidInvoices.map((inv, idx) => `
+                <tr>
+                    <td style="text-align:center;">
+                        <input type="checkbox" ${inv.selected ? 'checked' : ''} onchange="toggleInvoice(${idx}, this.checked)" />
+                    </td>
+                    <td style="font-family: ui-monospace, monospace; font-weight:600;">
+                        ${escapeHtml(inv.documentLabel)}
+                        <div style="font-size:0.74rem; color:var(--text-muted);">Emisión: ${inv.invoiceDate} · Suc: ${inv.branchCode}</div>
+                    </td>
+                    <td style="white-space:nowrap;">
+                        <span style="color:${inv.isOverdue ? '#ef4444' : 'var(--text-secondary)'}; font-weight:${inv.isOverdue ? '700' : '400'};">
+                            ${inv.dueDate}
+                        </span>
+                        ${inv.isOverdue ? '<div><span class="gq-badge gq-badge-danger" style="font-size:0.68rem;">Vencida</span></div>' : ''}
+                    </td>
+                    <td style="text-align:right; color:var(--text-muted);">${fmtMoney(inv.totalAmount)}</td>
+                    <td style="text-align:right; font-weight:700; color:#ef4444;">${fmtMoney(inv.pendingAmount)}</td>
+                    <td style="width:140px;">
+                        <input type="number" step="0.01" min="0" max="${inv.pendingAmount}" class="form-control" style="text-align:right; padding:0.35rem 0.5rem;"
+                               value="${inv.selected ? inv.amountToApply : 0}"
+                               ${inv.selected ? '' : 'disabled'}
+                               oninput="updateInvoiceApply(${idx}, this.value)" />
+                    </td>
+                </tr>
+            `).join('');
+
+            cont.innerHTML = `
+                <div class="gq-table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th style="width:36px;"></th>
+                                <th>Comprobante</th>
+                                <th>Vencimiento</th>
+                                <th style="text-align:right;">Total</th>
+                                <th style="text-align:right;">Pendiente</th>
+                                <th style="text-align:right;">A Imputar ($)</th>
+                            </tr>
+                        </thead>
+                        <tbody>${rows}</tbody>
+                    </table>
+                </div>`;
+        }
+
+        function toggleInvoice(idx, checked) {
+            unpaidInvoices[idx].selected = checked;
+            unpaidInvoices[idx].amountToApply = checked ? unpaidInvoices[idx].pendingAmount : 0;
+            renderInvoices();
+            syncFirstLineToAllocated();
+        }
+
+        function selectAllInvoices(checked) {
+            unpaidInvoices.forEach(inv => {
+                inv.selected = checked;
+                inv.amountToApply = checked ? inv.pendingAmount : 0;
+            });
+            renderInvoices();
+            syncFirstLineToAllocated();
+        }
+
+        function selectOverdueInvoices() {
+            unpaidInvoices.forEach(inv => {
+                inv.selected = inv.isOverdue;
+                inv.amountToApply = inv.isOverdue ? inv.pendingAmount : 0;
+            });
+            renderInvoices();
+            syncFirstLineToAllocated();
+        }
+
+        function updateInvoiceApply(idx, val) {
+            let v = parseFloat(val) || 0;
+            if (v > unpaidInvoices[idx].pendingAmount) v = unpaidInvoices[idx].pendingAmount;
+            if (v < 0) v = 0;
+            unpaidInvoices[idx].amountToApply = v;
+            updateSummary();
+        }
+
+        function syncFirstLineToAllocated() {
+            const totalAlloc = unpaidInvoices.filter(x => x.selected).reduce((s, x) => s + Number(x.amountToApply || 0), 0);
+            if (paymentLines.length === 1 && totalAlloc > 0) {
+                paymentLines[0].amount = Number(totalAlloc.toFixed(2));
+                renderPaymentLines();
+            }
+            updateSummary();
+        }
+
+        function updateSummary() {
+            const totalAllocated = unpaidInvoices
+                .filter(x => x.selected)
+                .reduce((s, x) => s + Number(x.amountToApply || 0), 0);
+            const totalPaid = paymentLines.reduce((s, l) => s + Number(l.amount || 0), 0);
+            const totalCash = paymentLines.filter(l => l.affectsCentralCash).reduce((s, l) => s + Number(l.amount || 0), 0);
+            const supplierSelected = !!document.getElementById('SupplierId').value;
+            const unallocated = supplierSelected ? Math.max(0, totalPaid - totalAllocated) : 0;
+
+            document.getElementById('sumAllocated').innerText = fmtMoney(totalAllocated);
+            document.getElementById('sumUnallocated').innerText = fmtMoney(unallocated);
+            document.getElementById('sumCentralCash').innerText = fmtMoney(totalCash);
+            document.getElementById('sumTotalPaid').innerText = fmtMoney(totalPaid);
+
+            const warn = document.getElementById('balanceWarning');
+            if (totalAllocated > totalPaid + 0.01) {
+                warn.style.display = 'block';
+                warn.innerText = `El monto imputado (${fmtMoney(totalAllocated)}) supera al total de los medios de pago (${fmtMoney(totalPaid)}). Ajustá los importes o presioná "Igualar a Imputado".`;
+            } else {
+                warn.style.display = 'none';
+            }
+        }
+
+        function submitPaymentReceipt() {
+            const concept = document.getElementById('Concept').value.trim();
+            if (!concept) { showToast('Ingresá un concepto para la Orden de Pago.', 'error'); return; }
+
+            const validLines = paymentLines.filter(l => l.paymentMethodId && Number(l.amount) > 0);
+            if (validLines.length === 0) { showToast('Cargá al menos un medio de pago con monto mayor a $0.', 'error'); return; }
+
+            const allocations = unpaidInvoices
+                .filter(x => x.selected && Number(x.amountToApply) > 0)
+                .map(x => ({ PurchaseId: x.id, AmountApplied: Number(x.amountToApply) }));
+
+            const totalAlloc = allocations.reduce((s, a) => s + a.AmountApplied, 0);
+            const totalPaid = validLines.reduce((s, l) => s + Number(l.amount), 0);
+            if (totalAlloc > totalPaid + 0.01) {
+                showToast('El total imputado supera al monto abonado.', 'error');
+                return;
+            }
+
+            const btn = document.getElementById('btnSubmitOp');
+            const orig = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Registrando...';
+
+            const fd = new FormData();
+            fd.append('SupplierId', document.getElementById('SupplierId').value || '');
+            fd.append('BranchId', document.getElementById('BranchId').value);
+            fd.append('PaymentDate', document.getElementById('PaymentDate').value);
+            fd.append('Concept', concept);
+            fd.append('Notes', document.getElementById('Notes').value);
+            fd.append('AllocationsJson', JSON.stringify(allocations));
+            fd.append('LinesJson', JSON.stringify(validLines.map(l => ({
+                PaymentMethodId: parseInt(l.paymentMethodId, 10),
+                Amount: Number(l.amount),
+                ReferenceNumber: l.referenceNumber,
+                CheckNumber: l.checkNumber,
+                CheckBank: l.checkBank,
+                CheckDueDate: l.checkDueDate || null,
+                AffectsCentralCash: l.affectsCentralCash,
+                Notes: l.notes
+            }))));
+
+            fetch('/PaymentReceipts/Create', {
+                method: 'POST',
+                headers: { 'RequestVerificationToken': document.querySelector('input[name="__RequestVerificationToken"]').value },
+                body: fd
+            })
+            .then(r => r.json())
+            .then(res => {
+                if (res.success) {
+                    window.location.href = '/PaymentReceipts/Print/' + res.receiptId;
+                } else {
+                    showToast(res.message || 'No se pudo emitir la Orden de Pago.', 'error');
+                    btn.disabled = false;
+                    btn.innerHTML = orig;
+                }
+            })
+            .catch(() => {
+                showToast('Error de conexión con el servidor.', 'error');
+                btn.disabled = false;
+                btn.innerHTML = orig;
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            addPaymentLine(0);
+            if (document.getElementById('SupplierId').value) {
+                loadSupplierInfo();
+            }
         });
     </script>
 }
-

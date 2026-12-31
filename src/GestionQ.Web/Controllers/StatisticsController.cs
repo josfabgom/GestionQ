@@ -525,15 +525,25 @@ namespace GestionQ.Web.Controllers
 
             foreach (var p in purchases)
             {
-                totalPurchasesAmount += p.TotalAmount;
-                foreach (var pi in p.Items)
+                decimal sign = p.DocumentType == GestionQ.Domain.Entities.PurchaseDocumentType.CreditNote ? -1m : 1m;
+                totalPurchasesAmount += sign * p.TotalAmount;
+
+                if (p.NetAmount > 0 || p.VatAmount > 0 || p.ExemptAmount > 0)
                 {
-                    var pQty = pi.ReceivedQuantity ?? pi.Quantity;
-                    var pNet = pQty * pi.UnitCost;
-                    var pVatRate = pi.Product?.VatRate?.Rate ?? 21.0m;
-                    var pVat = pNet * (pVatRate / 100m);
-                    totalPurchasesNet += pNet;
-                    totalPurchaseVatCredit += pVat;
+                    totalPurchasesNet += sign * (p.NetAmount + p.ExemptAmount - p.DiscountAmount);
+                    totalPurchaseVatCredit += sign * p.VatAmount;
+                }
+                else
+                {
+                    foreach (var pi in p.Items)
+                    {
+                        var pQty = pi.ReceivedQuantity ?? pi.Quantity;
+                        var pNet = pQty * pi.UnitCost;
+                        var pVatRate = pi.Product?.VatRate?.Rate ?? 21.0m;
+                        var pVat = pNet * (pVatRate / 100m);
+                        totalPurchasesNet += sign * pNet;
+                        totalPurchaseVatCredit += sign * pVat;
+                    }
                 }
             }
 

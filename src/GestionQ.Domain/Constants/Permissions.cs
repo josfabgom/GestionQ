@@ -32,6 +32,21 @@ namespace GestionQ.Domain.Constants
             public const string Delete = "Permissions.Purchases.Delete";
         }
 
+        public static class Suppliers
+        {
+            public const string View = "Permissions.Suppliers.View";
+            public const string Create = "Permissions.Suppliers.Create";
+            public const string Edit = "Permissions.Suppliers.Edit";
+            public const string Delete = "Permissions.Suppliers.Delete";
+        }
+
+        public static class SupplierPayments
+        {
+            public const string View = "Permissions.SupplierPayments.View";
+            public const string Create = "Permissions.SupplierPayments.Create";
+            public const string Delete = "Permissions.SupplierPayments.Delete";
+        }
+
         public static class CashRegisters
         {
             public const string View = "Permissions.CashRegisters.View";
@@ -131,6 +146,17 @@ namespace GestionQ.Domain.Constants
             permissions.Add(Purchases.Create);
             permissions.Add(Purchases.Edit);
             permissions.Add(Purchases.Delete);
+
+            // Suppliers
+            permissions.Add(Suppliers.View);
+            permissions.Add(Suppliers.Create);
+            permissions.Add(Suppliers.Edit);
+            permissions.Add(Suppliers.Delete);
+
+            // Supplier Payments
+            permissions.Add(SupplierPayments.View);
+            permissions.Add(SupplierPayments.Create);
+            permissions.Add(SupplierPayments.Delete);
 
             // Cash Registers
             permissions.Add(CashRegisters.View);

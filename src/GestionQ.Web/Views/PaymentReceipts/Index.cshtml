@@ -1,67 +1,258 @@
 ﻿@model IEnumerable<GestionQ.Domain.Entities.PaymentReceipt>
+@using GestionQ.Domain.Entities
+@using GestionQ.Web.Models
 
 @{
-    ViewData["Title"] = "Órdenes de Pago / Egresos";
+    ViewData["Title"] = "Órdenes de Pago y Egresos";
+    var pagination = ViewBag.Pagination as PaginationViewModel;
+    string searchQuery = ViewBag.SearchQuery as string ?? "";
+    string statusFilter = ViewBag.StatusFilter as string ?? "";
+    int? supplierId = ViewBag.SupplierId as int?;
+    DateTime? fromDate = ViewBag.FromDate as DateTime?;
+    DateTime? toDate = ViewBag.ToDate as DateTime?;
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new();
+
+    decimal kpiTotalPaid = (decimal)(ViewBag.KpiTotalPaid ?? 0m);
+    int kpiCount = (int)(ViewBag.KpiCount ?? 0);
+    decimal kpiUnallocated = (decimal)(ViewBag.KpiUnallocated ?? 0m);
+    decimal kpiPendingChecks = (decimal)(ViewBag.KpiPendingChecks ?? 0m);
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title" style="margin-bottom: 0;">Órdenes de Pago y Gastos</h1>
-    <a asp-action="Create" class="btn-primary" style="padding: 0.8rem 1.5rem; background: #f59e0b; border: none;">+ Registrar Nuevo Pago</a>
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Órdenes de Pago y Egresos</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Pagos a proveedores multi-factura, medios de pago mixtos, cheques y gastos generales.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-controller="Suppliers" asp-action="AccountsPayable" class="btn-secondary"><i class="fa-solid fa-calendar-check"></i> Cuentas a Pagar</a>
+        <a asp-action="Create" class="btn-primary" style="background: #10b981;"><i class="fa-solid fa-plus"></i> Emitir Orden de Pago</a>
+    </div>
+</div>
+
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Total Pagado (Filtro)</span>
+            <span class="gq-kpi-icon" style="background: rgba(16,185,129,0.14); color: #10b981;"><i class="fa-solid fa-money-bill-transfer"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: #10b981;">$@kpiTotalPaid.ToString("N2")</div>
+        <div class="gq-kpi-sub">@kpiCount orden(es) de pago activa(s)</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Anticipos / Sin Imputar</span>
+            <span class="gq-kpi-icon" style="background: rgba(56,189,248,0.14); color: #0ea5e9;"><i class="fa-solid fa-wallet"></i></span>
+        </div>
+        <div class="gq-kpi-value">$@kpiUnallocated.ToString("N2")</div>
+        <div class="gq-kpi-sub">Pagos a cuenta corriente global</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Cheques Pendientes de Débito</span>
+            <span class="gq-kpi-icon" style="background: rgba(245,158,11,0.14); color: #f59e0b;"><i class="fa-solid fa-money-check-dollar"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: @(kpiPendingChecks > 0 ? "#f59e0b" : "var(--text-main)");">$@kpiPendingChecks.ToString("N2")</div>
+        <div class="gq-kpi-sub">Cartera de cheques emitidos por cobrar</div>
+    </div>
+</div>
+
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" style="display: flex; gap: 0.65rem; align-items: end; flex-wrap: wrap;">
+        <input type="hidden" name="statusFilter" value="@statusFilter" />
+        <div style="flex: 1.3; min-width: 200px;">
+            <label style="font-size: 0.75rem; color: var(--text-muted); display:block; margin-bottom:4px;">Buscar</label>
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" name="q" value="@searchQuery" class="form-control" data-primary-search="true" placeholder="N° OP, proveedor, concepto o referencia..." />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div style="min-width: 190px; flex: 0.9;">
+            <label style="font-size: 0.75rem; color: var(--text-muted); display:block; margin-bottom:4px;">Proveedor</label>
+            <select name="supplierId" class="form-control">
+                <option value="">Todos los proveedores</option>
+                @foreach (var s in suppliers)
+                {
+                    <option value="@s.Id" selected="@(supplierId == s.Id ? "selected" : null)">@s.Name</option>
+                }
+            </select>
+        </div>
+        <div style="min-width: 135px;">
+            <label style="font-size: 0.75rem; color: var(--text-muted); display:block; margin-bottom:4px;">Desde</label>
+            <input type="date" name="fromDate" value="@(fromDate?.ToString("yyyy-MM-dd"))" class="form-control" />
+        </div>
+        <div style="min-width: 135px;">
+            <label style="font-size: 0.75rem; color: var(--text-muted); display:block; margin-bottom:4px;">Hasta</label>
+            <input type="date" name="toDate" value="@(toDate?.ToString("yyyy-MM-dd"))" class="form-control" />
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-filter"></i> Filtrar</button>
+        @if (!string.IsNullOrEmpty(searchQuery) || !string.IsNullOrEmpty(statusFilter) || supplierId.HasValue || fromDate.HasValue || toDate.HasValue)
+        {
+            <a asp-action="Index" class="btn-secondary">Limpiar</a>
+        }
+    </form>
+
+    <div class="gq-chips" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Estado:</span>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-supplierId="@supplierId" class="gq-chip @(string.IsNullOrEmpty(statusFilter) ? "active" : "")">Activas</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-supplierId="@supplierId" asp-route-statusFilter="cancelled" class="gq-chip @(statusFilter == "cancelled" ? "active" : "")">Anuladas</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-supplierId="@supplierId" asp-route-statusFilter="all" class="gq-chip @(statusFilter == "all" ? "active" : "")">Todas</a>
+    </div>
 </div>
 
 <div class="glass-panel">
-    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-bottom:1rem;">
-    <div style="flex:1; min-width:220px; max-width:420px;">
-        <div class="gq-search-box">
-            <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
-            <input type="text" class="form-control" data-primary-search="true" data-table-filter="#tblPaymentReceipts" placeholder="Filtrar órdenes de pago por proveedor o número..." />
-            <span class="gq-search-hint">/</span>
-            <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-file-invoice-dollar"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No hay órdenes de pago registradas</div>
+            <div style="font-size: 0.85rem; margin-bottom: 1rem;">Emití una orden de pago para cancelar facturas de proveedores o registrar egresos.</div>
+            <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Emitir Orden de Pago</a>
         </div>
-    </div>
-</div><div class="gq-table-wrap"><table id="tblPaymentReceipts" class="table">
-        <thead>
-            <tr>
-                <th>Nro. OP</th>
-                <th>Fecha</th>
-                <th>Concepto / Proveedor</th>
-                <th>Medio de Pago</th>
-                <th>Usuario</th>
-                <th style="text-align: right;">Monto</th>
-                <th></th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var item in Model)
-            {
-                <tr>
-                    <td style="font-weight: 600; color: var(--accent);">@item.ReceiptNumber</td>
-                    <td>@item.Date.ToString("dd/MM/yyyy HH:mm")</td>
-                    <td>
-                        @if (item.Supplier != null)
-                        {
-                            <strong>@item.Supplier.Name</strong><br/>
-                            <span style="font-size: 0.8rem; opacity: 0.7;">@item.Concept</span>
-                        }
-                        else
-                        {
-                            @item.Concept
-                        }
-                    </td>
-                    <td>@(item.PaymentMethod?.Name ?? "-")</td>
-                    <td style="opacity: 0.7;">@(item.User?.UserName ?? "-")</td>
-                    <td style="text-align: right; font-weight: 600; color: #ef4444;">- @item.Amount.ToString("C2")</td>
-                    <td style="text-align: right;">
-                        <a asp-action="Print" asp-route-id="@item.Id" class="btn-secondary" style="padding: 0.4rem 0.75rem; color: #10b981; border-color: rgba(16,185,129,0.3);" target="_blank">
-                            <i class="fa-solid fa-print"></i>
-                        </a>
-                    </td>
-                </tr>
-            }
-            @if (!Model.Any())
-            {
-                <tr><td colspan="7" style="text-align: center; opacity: 0.5; padding: 2rem;">No hay recibos registrados.</td></tr>
-            }
-        </tbody>
-    </table></div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>N° OP</th>
+                        <th>Fecha</th>
+                        <th>Suc.</th>
+                        <th>Proveedor / Concepto</th>
+                        <th>Comprobantes Imputados</th>
+                        <th>Medios de Pago</th>
+                        <th style="text-align: right;">Total</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        var payDate = item.PaymentDate.Year > 2000 ? item.PaymentDate : item.Date;
+                        bool isCancelled = item.Status == PaymentReceiptStatus.Cancelled;
+                        var methodsList = item.Lines.Any()
+                            ? item.Lines.Select(l => l.PaymentMethod?.Name ?? "Pago").Distinct().ToList()
+                            : new List<string> { item.PaymentMethod?.Name ?? "-" };
+
+                        <tr style="@(isCancelled ? "opacity: 0.55;" : "")">
+                            <td style="font-family: ui-monospace, monospace; font-weight: 700; color: var(--accent); white-space: nowrap;">
+                                @item.ReceiptNumber
+                                @if (isCancelled)
+                                {
+                                    <div><span class="gq-badge gq-badge-danger" style="font-size:0.68rem;">Anulada</span></div>
+                                }
+                            </td>
+                            <td style="white-space: nowrap; color: var(--text-secondary);">@payDate.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                @if (item.Branch != null)
+                                {
+                                    var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                                    <span class="gq-badge" style="background:@(bColor)22; color:@bColor; border:1px solid @(bColor)44;">@item.Branch.Code</span>
+                                }
+                            </td>
+                            <td>
+                                @if (item.Supplier != null)
+                                {
+                                    <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@item.SupplierId" style="font-weight: 700; color: var(--text-main); text-decoration: none;">
+                                        @item.Supplier.Name
+                                    </a>
+                                    <div style="font-size: 0.78rem; color: var(--text-muted);">@item.Concept</div>
+                                }
+                                else
+                                {
+                                    <span style="font-weight: 600;">@item.Concept</span>
+                                    <div style="font-size: 0.74rem; color: var(--text-muted);">Gasto general</div>
+                                }
+                            </td>
+                            <td>
+                                @if (item.Allocations.Any())
+                                {
+                                    <div style="display:flex; flex-wrap:wrap; gap:4px;">
+                                        @foreach (var al in item.Allocations)
+                                        {
+                                            <a asp-controller="Purchases" asp-action="Details" asp-route-id="@al.PurchaseId" class="gq-badge gq-badge-neutral" style="text-decoration:none;">
+                                                @(al.Purchase?.ReferenceNumber ?? $"#{al.PurchaseId}") ($@al.AmountApplied.ToString("N2"))
+                                            </a>
+                                        }
+                                    </div>
+                                }
+                                else if (item.SupplierId.HasValue)
+                                {
+                                    <span class="gq-badge gq-badge-info">A Cuenta / Anticipo</span>
+                                }
+                                else
+                                {
+                                    <span style="color: var(--text-muted);">-</span>
+                                }
+                            </td>
+                            <td>
+                                <div style="font-size: 0.84rem;">@string.Join(" + ", methodsList)</div>
+                                @if (item.Lines.Any(l => !string.IsNullOrWhiteSpace(l.CheckNumber)))
+                                {
+                                    var ch = item.Lines.First(l => !string.IsNullOrWhiteSpace(l.CheckNumber));
+                                    <div style="font-size: 0.74rem; color: #f59e0b;">
+                                        <i class="fa-solid fa-money-check"></i> Ch. @ch.CheckNumber (@(ch.CheckDueDate?.ToString("dd/MM/yy") ?? "-"))
+                                    </div>
+                                }
+                            </td>
+                            <td style="text-align: right; font-weight: 700; color: @(isCancelled ? "var(--text-muted)" : "#ef4444"); white-space: nowrap;">
+                                $@item.Amount.ToString("N2")
+                            </td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div style="display: inline-flex; gap: 0.3rem;">
+                                    <a asp-action="Print" asp-route-id="@item.Id" target="_blank" class="btn-secondary btn-sm" style="color: #10b981;" title="Imprimir OP">
+                                        <i class="fa-solid fa-print"></i>
+                                    </a>
+                                    @if (!isCancelled)
+                                    {
+                                        <button type="button" onclick="openCancelOpModal(@item.Id, '@item.ReceiptNumber')" class="btn-danger btn-sm" title="Anular OP">
+                                            <i class="fa-solid fa-ban"></i>
+                                        </button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_Pagination", pagination)
+    }
 </div>
+
+<!-- Modal Anular OP -->
+<div id="cancelOpModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:1060; align-items:center; justify-content:center; backdrop-filter: blur(4px);">
+    <div class="glass-panel" style="width: 460px; max-width: 92vw; padding: 1.5rem;">
+        <h3 style="color: #ef4444; margin-bottom: 0.6rem;"><i class="fa-solid fa-ban"></i> Anular Orden de Pago <span id="cancelOpNum"></span></h3>
+        <p style="font-size: 0.85rem; color: var(--text-secondary); margin-bottom: 1rem;">
+            Al anular la OP se restaurará el saldo pendiente de las facturas imputadas, se recalculará la cuenta corriente del proveedor y se generará el contra-asiento en Caja Central.
+        </p>
+        <form id="cancelOpForm" asp-action="Cancel" method="post">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="id" id="cancelOpId" />
+            <input type="hidden" name="returnUrl" value="@Context.Request.Path@Context.Request.QueryString" />
+            <div class="form-group">
+                <label>Motivo de anulación *</label>
+                <input type="text" name="cancelReason" class="form-control" required placeholder="Ej: Error en importe, cheque anulado..." />
+            </div>
+            <div style="display:flex; gap:0.75rem; justify-content:flex-end; margin-top:1rem;">
+                <button type="button" onclick="document.getElementById('cancelOpModal').style.display='none';" class="btn-secondary">Cancelar</button>
+                <button type="submit" class="btn-danger">Confirmar Anulación</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+@section Scripts {
+    <script>
+        function openCancelOpModal(id, number) {
+            document.getElementById('cancelOpId').value = id;
+            document.getElementById('cancelOpNum').innerText = number;
+            document.getElementById('cancelOpModal').style.display = 'flex';
+        }
+    </script>
+}

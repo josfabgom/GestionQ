@@ -1,167 +1,335 @@
 ﻿@model GestionQ.Domain.Entities.Purchase
+@using GestionQ.Domain.Entities
 
 @{
-    ViewData["Title"] = "Detalle de Compra";
+    ViewData["Title"] = $"Comprobante #{Model.Id}";
+    var invDate = Model.InvoiceDate.Year > 2000 ? Model.InvoiceDate : Model.Date;
+    bool isNc = Model.DocumentType == PurchaseDocumentType.CreditNote;
+    bool isCancelled = Model.Status == PurchaseStatus.Cancelled;
+    var activeAllocations = Model.PaymentAllocations
+        .Where(a => a.PaymentReceipt != null && a.PaymentReceipt.Status == PaymentReceiptStatus.Active)
+        .ToList();
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title" style="margin-bottom: 0;">Detalle de Compra #@Model.Id</h1>
-    <div style="display: flex; gap: 1rem;">
-        <a asp-controller="Prices" asp-action="Index" asp-route-purchaseId="@Model.Id" class="btn-primary" style="background-color: #a855f7;"><i class="fa-solid fa-tags"></i> Actualizar Precios</a>
-        <form asp-action="Delete" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('¿Estás seguro de que deseas ANULAR esta compra? Si ya fue recibida, se restará el stock automáticamente.');">
-            <button type="submit" class="btn-secondary" style="color: #ef4444; border-color: rgba(239, 68, 68, 0.2);">Anular Compra</button>
-        </form>
-        <a asp-action="Index" class="btn-secondary">Volver al Listado</a>
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">
+            @Model.DocumentTypeLabel @Model.VoucherLetter @Model.ReferenceNumber
+        </h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Compra #@Model.Id · Proveedor:
+            <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@Model.SupplierId" style="color: var(--accent); font-weight: 600; text-decoration: none;">
+                @Model.Supplier?.Name
+            </a>
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        @if (Model.Status == PurchaseStatus.Pending)
+        {
+            <a asp-action="Receive" asp-route-id="@Model.Id" class="btn-primary"><i class="fa-solid fa-box-open"></i> Recibir Pedido</a>
+        }
+        @if (Model.Status == PurchaseStatus.Received && Model.PendingAmount > 0.01m)
+        {
+            <a asp-controller="PaymentReceipts" asp-action="Create" asp-route-supplierId="@Model.SupplierId" asp-route-purchaseId="@Model.Id" class="btn-primary" style="background: #10b981;">
+                <i class="fa-solid fa-money-bill-wave"></i> Pagar Factura
+            </a>
+        }
+        @if (Model.Status == PurchaseStatus.Received && !isNc)
+        {
+            <a asp-action="Create" asp-route-supplierId="@Model.SupplierId" asp-route-documentType="@PurchaseDocumentType.CreditNote" asp-route-relatedPurchaseId="@Model.Id" class="btn-secondary">
+                <i class="fa-solid fa-file-circle-minus"></i> Cargar NC
+            </a>
+        }
+        @if (Model.Status == PurchaseStatus.Received && Model.AffectsStock)
+        {
+            <a asp-controller="Prices" asp-action="Index" asp-route-purchaseId="@Model.Id" class="btn-secondary"><i class="fa-solid fa-tags"></i> Precios</a>
+        }
+        @if (!isCancelled)
+        {
+            <button type="button" onclick="document.getElementById('cancelPurchaseModal').style.display='flex';" class="btn-danger">
+                <i class="fa-solid fa-ban"></i> Anular
+            </button>
+        }
+        <a asp-action="Index" class="btn-secondary">Volver</a>
     </div>
 </div>
 
-<div style="display: grid; grid-template-columns: 1fr 2fr; gap: 2rem;">
-    <!-- General Info -->
+@if (isCancelled)
+{
+    <div class="gq-alert-banner gq-alert-danger">
+        <div>
+            <i class="fa-solid fa-ban"></i>
+            <strong>Comprobante Anulado</strong> el @(Model.CancelledAt?.ToString("dd/MM/yyyy HH:mm") ?? "-").
+            Motivo: <em>@(Model.CancelReason ?? "Sin especificar")</em>
+        </div>
+    </div>
+}
+
+<div style="display: grid; grid-template-columns: minmax(290px, 1fr) minmax(0, 2fr); gap: 1.25rem; align-items: start;">
+    <!-- Columna Izquierda -->
     <div>
         <div class="glass-panel">
-            <h3 style="margin-top: 0; opacity: 0.7; font-size: 1rem;">Información General</h3>
-            <hr style="opacity: 0.1; margin: 1rem 0;" />
-            
-            <div style="margin-bottom: 1rem;">
-                <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Fecha:</label>
-                <span style="font-weight: 600;">@Model.Date.ToString("dd/MM/yyyy HH:mm")</span>
+            <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                Información del Comprobante
+            </h3>
+
+            <div class="detail-grid">
+                <div><span class="detail-lbl">Tipo / N°</span><strong style="font-family: ui-monospace, monospace;">@Model.DocumentTypeShortLabel @Model.VoucherLetter @Model.ReferenceNumber</strong></div>
+                <div><span class="detail-lbl">Sucursal</span><strong>@(Model.Branch?.Name ?? "-")</strong></div>
+                <div><span class="detail-lbl">Fecha Factura</span><strong>@invDate.ToString("dd/MM/yyyy")</strong></div>
+                <div>
+                    <span class="detail-lbl">Vencimiento</span>
+                    <strong style="color: @(Model.IsOverdue ? "#ef4444" : "var(--text-main)");">
+                        @(Model.DueDate?.ToString("dd/MM/yyyy") ?? "-")
+                    </strong>
+                </div>
+                <div><span class="detail-lbl">Condición</span><strong>@(Model.PaymentCondition == PurchasePaymentCondition.Cash ? "Contado" : "Cuenta Corriente")</strong></div>
+                <div><span class="detail-lbl">Recepción</span><strong>@Model.Date.ToString("dd/MM/yyyy HH:mm")</strong></div>
+                <div>
+                    <span class="detail-lbl">Estado</span>
+                    @if (isCancelled) { <span class="gq-badge gq-badge-danger">Anulada</span> }
+                    else if (Model.Status == PurchaseStatus.Pending) { <span class="gq-badge gq-badge-warning">Pendiente</span> }
+                    else { <span class="gq-badge gq-badge-success">Recibida</span> }
+                </div>
+                <div>
+                    <span class="detail-lbl">Estado Pago</span>
+                    @if (isCancelled) { <span class="gq-badge gq-badge-neutral">-</span> }
+                    else if (isNc) { <span class="gq-badge gq-badge-info">NC Aplicada</span> }
+                    else if (Model.PaymentStatus == PurchasePaymentStatus.Paid) { <span class="gq-badge gq-badge-success">Pagada</span> }
+                    else if (Model.PaymentStatus == PurchasePaymentStatus.Partial) { <span class="gq-badge gq-badge-warning">Pago Parcial</span> }
+                    else { <span class="gq-badge gq-badge-danger">Impaga</span> }
+                </div>
             </div>
 
-            <div style="margin-bottom: 1rem;">
-                <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Estado:</label>
-                @if (Model.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending)
-                {
-                    <span class="badge" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b; padding: 0.25rem 0.75rem; font-size: 0.9rem;">Pendiente de Recepción</span>
-                }
-                else if (Model.Status == GestionQ.Domain.Entities.PurchaseStatus.Received)
-                {
-                    <span class="badge" style="background: rgba(16, 185, 129, 0.1); color: #10b981; padding: 0.25rem 0.75rem; font-size: 0.9rem;">Recibido</span>
-                }
-                else
-                {
-                    <span class="badge" style="background: rgba(255, 255, 255, 0.05); color: var(--text-muted); padding: 0.25rem 0.75rem; font-size: 0.9rem;">@Model.Status</span>
-                }
+            <div style="margin-top: 1rem; padding-top: 0.85rem; border-top: 1px solid var(--border);">
+                <div class="detail-lbl">Proveedor</div>
+                <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@Model.SupplierId" style="font-weight: 700; color: var(--accent); text-decoration: none; font-size: 1rem;">
+                    @Model.Supplier?.Name
+                </a>
+                <div style="font-size: 0.8rem; color: var(--text-muted);">
+                    CUIT: @(Model.Supplier?.TaxId ?? "-") · @(Model.Supplier?.TaxCondition?.Name ?? "-")
+                </div>
             </div>
 
-            <div style="margin-bottom: 1rem;">
-                <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Proveedor:</label>
-                <span style="font-weight: 600; color: var(--accent);">@Model.Supplier?.Name</span>
-                <div style="font-size: 0.85rem; opacity: 0.7;">CUIT: @Model.Supplier?.TaxId</div>
-            </div>
-
-            <div style="margin-bottom: 1rem;">
-                <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Comprobante:</label>
-                <span style="font-family: monospace; font-weight: 700; font-size: 1.1rem;">
-                    @Model.VoucherLetter - @Model.ReferenceNumber
-                </span>
-            </div>
-
-            @if (!string.IsNullOrEmpty(Model.ImageUrl))
+            @if (Model.RelatedPurchase != null)
             {
-                <div style="margin-bottom: 1rem;">
-                    <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Imagen Factura:</label>
-                    <a href="@Model.ImageUrl" target="_blank" class="btn-secondary" style="display: block; text-align: center; margin-top: 0.5rem;">
-                        Ver Comprobante Original
+                <div style="margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--border);">
+                    <div class="detail-lbl">Comprobante Relacionado</div>
+                    <a asp-action="Details" asp-route-id="@Model.RelatedPurchase.Id" style="color: var(--accent); font-weight: 600;">
+                        @Model.RelatedPurchase.DocumentTypeLabel @Model.RelatedPurchase.VoucherLetter @Model.RelatedPurchase.ReferenceNumber
                     </a>
                 </div>
             }
 
-            <div style="margin-bottom: 1rem;">
-                <label style="display: block; opacity: 0.5; font-size: 0.8rem;">Notas:</label>
-                <p style="font-size: 0.9rem; font-style: italic;">@(string.IsNullOrEmpty(Model.Notes) ? "Sin notas" : Model.Notes)</p>
-            </div>
+            @if (!string.IsNullOrWhiteSpace(Model.Notes))
+            {
+                <div style="margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px solid var(--border);">
+                    <div class="detail-lbl">Observaciones</div>
+                    <p style="font-size: 0.86rem; color: var(--text-secondary); margin-top: 4px;">@Model.Notes</p>
+                </div>
+            }
         </div>
+
+        <!-- Desglose Impositivo -->
+        <div class="glass-panel">
+            <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                Resumen Financiero e Impositivo
+            </h3>
+            <div class="summary-line"><span>Neto Gravado</span><strong>$@Model.NetAmount.ToString("N2")</strong></div>
+            @if (Model.ExemptAmount != 0)
+            {
+                <div class="summary-line"><span>No Gravado / Exento</span><strong>$@Model.ExemptAmount.ToString("N2")</strong></div>
+            }
+            @if (Model.DiscountAmount != 0)
+            {
+                <div class="summary-line"><span>Descuento Global</span><strong style="color:#10b981;">-$@Model.DiscountAmount.ToString("N2")</strong></div>
+            }
+            <div class="summary-line"><span>IVA (Crédito Fiscal)</span><strong>$@Model.VatAmount.ToString("N2")</strong></div>
+            @if (Model.PerceptionsAmount != 0)
+            {
+                <div class="summary-line"><span>Percepciones</span><strong>$@Model.PerceptionsAmount.ToString("N2")</strong></div>
+            }
+            @if (Model.InternalTaxesAmount != 0)
+            {
+                <div class="summary-line"><span>Impuestos Internos / Otros</span><strong>$@Model.InternalTaxesAmount.ToString("N2")</strong></div>
+            }
+            <div class="summary-line" style="border-top: 1px solid var(--border-strong); padding-top: 0.6rem; margin-top: 0.5rem; font-size: 1.15rem;">
+                <span>TOTAL COMPROBANTE</span>
+                <strong style="color: var(--accent);">$@Model.TotalAmount.ToString("N2")</strong>
+            </div>
+            @if (!isNc && !isCancelled)
+            {
+                <div class="summary-line" style="color: #10b981;"><span>Pagado / Imputado</span><strong>$@Model.PaidAmount.ToString("N2")</strong></div>
+                <div class="summary-line" style="color: @(Model.PendingAmount > 0.01m ? "#ef4444" : "#10b981"); font-weight: 700;">
+                    <span>Saldo Pendiente</span>
+                    <strong>$@Model.PendingAmount.ToString("N2")</strong>
+                </div>
+            }
+        </div>
+
+        @if (!string.IsNullOrEmpty(Model.ImageUrl))
+        {
+            <div class="glass-panel">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.75rem;">Comprobante Adjunto</h3>
+                @if (Model.ImageUrl.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    <a href="@Model.ImageUrl" target="_blank" class="btn-secondary" style="width:100%;">
+                        <i class="fa-solid fa-file-pdf" style="color:#ef4444;"></i> Abrir PDF Adjunto
+                    </a>
+                }
+                else
+                {
+                    <a href="@Model.ImageUrl" target="_blank">
+                        <img src="@Model.ImageUrl" alt="Factura adjunta" style="width:100%; border-radius:8px; border:1px solid var(--border);" />
+                    </a>
+                }
+            </div>
+        }
     </div>
 
-    <!-- Items Info -->
+    <!-- Columna Derecha -->
     <div>
-        <div class="glass-panel">
-            <h3 style="margin-top: 0; opacity: 0.7; font-size: 1rem;">Items Ingresados</h3>
-            <hr style="opacity: 0.1; margin: 1rem 0;" />
-
-            <table class="table">
-                <thead>
-                    <tr>
-                        <th>Producto</th>
-                        <th style="text-align: center;">Pedido</th>
-                        <th style="text-align: center;">Recibido</th>
-                        <th style="text-align: right;">Costo Unit.</th>
-                        <th style="text-align: right;">Subtotal</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var item in Model.Items)
-                    {
-                        var isMissing = Model.Status == GestionQ.Domain.Entities.PurchaseStatus.Received && (item.ReceivedQuantity ?? 0) < item.Quantity;
-                        <tr style="@(isMissing ? "background: rgba(239, 68, 68, 0.05);" : "")">
-                            <td style="font-weight: 600;">
-                                @item.Product?.Name
-                                @if (isMissing)
-                                {
-                                    <br/><small style="color: #ef4444; font-weight: 400;">Faltante: @(item.Quantity - (item.ReceivedQuantity ?? 0)) un.</small>
-                                }
-                            </td>
-                            <td style="text-align: center; opacity: 0.7;">@item.Quantity.ToString("N2")</td>
-                            <td style="text-align: center; font-weight: 700; color: @(isMissing ? "#ef4444" : "#10b981")">
-                                @(Model.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending ? "-" : item.ReceivedQuantity?.ToString("N2") ?? "0.00")
-                            </td>
-                            <td style="text-align: right;">$@item.UnitCost.ToString("N2")</td>
-                            <td style="text-align: right; font-weight: 600; color: var(--accent);">
-                                $@(((item.ReceivedQuantity ?? item.Quantity) * item.UnitCost).ToString("N2"))
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-                <tfoot>
-                    <tr style="border-top: 2px solid rgba(255,255,255,0.1);">
-                        <td colspan="4" style="text-align: right; font-weight: 700; padding-top: 1.5rem; font-size: 1.2rem;">TOTAL:</td>
-                        <td style="text-align: right; font-weight: 700; color: var(--accent); padding-top: 1.5rem; font-size: 1.5rem;">
-                            $@Model.Items.Sum(i => (i.ReceivedQuantity ?? i.Quantity) * i.UnitCost).ToString("N2")
-                        </td>
-                    </tr>
-                </tfoot>
-            </table>
-        </div>
-
-        @if (Model.Status == GestionQ.Domain.Entities.PurchaseStatus.Received)
+        @if (Model.Items.Any())
         {
-            var discrepancies = Model.Items.Where(i => i.ReceivedQuantity != i.Quantity).ToList();
-            if (discrepancies.Any())
+            <div class="glass-panel">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                    Artículos Ingresados (@Model.Items.Count)
+                </h3>
+                <div class="gq-table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th style="text-align: center;">Pedido</th>
+                                <th style="text-align: center;">Recibido</th>
+                                <th style="text-align: right;">Costo Unit.</th>
+                                <th style="text-align: center;">Desc %</th>
+                                <th style="text-align: center;">IVA</th>
+                                <th style="text-align: right;">Subtotal</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in Model.Items)
+                            {
+                                var isMissing = Model.Status == PurchaseStatus.Received && (item.ReceivedQuantity ?? 0) < item.Quantity;
+                                <tr style="@(isMissing ? "background: rgba(239, 68, 68, 0.06);" : "")">
+                                    <td style="font-weight: 600;">
+                                        @(item.Product?.Name ?? item.Description ?? $"Producto #{item.ProductId}")
+                                        @if (isMissing)
+                                        {
+                                            <div style="font-size: 0.74rem; color: #ef4444;">Faltante: @(item.Quantity - (item.ReceivedQuantity ?? 0))</div>
+                                        }
+                                    </td>
+                                    <td style="text-align: center; color: var(--text-muted);">@item.Quantity.ToString("N2")</td>
+                                    <td style="text-align: center; font-weight: 700; color: @(isMissing ? "#ef4444" : "#10b981");">
+                                        @(Model.Status == PurchaseStatus.Pending ? "-" : (item.ReceivedQuantity ?? item.Quantity).ToString("N2"))
+                                    </td>
+                                    <td style="text-align: right;">$@item.UnitCost.ToString("N2")</td>
+                                    <td style="text-align: center;">@(item.DiscountPercent > 0 ? $"{item.DiscountPercent:N1}%" : "-")</td>
+                                    <td style="text-align: center;">@item.VatRate.ToString("N1")%</td>
+                                    <td style="text-align: right; font-weight: 700;">$@item.SubTotal.ToString("N2")</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        }
+        else
+        {
+            <div class="glass-panel">
+                <div class="gq-empty-state" style="padding: 1.5rem;">
+                    <i class="fa-solid fa-receipt" style="font-size: 1.8rem;"></i>
+                    <div style="font-weight: 600; color: var(--text-main);">Comprobante de Gasto / Servicio (sin artículos de stock)</div>
+                    <div style="font-size: 0.84rem;">Impactado directamente en la cuenta corriente del proveedor.</div>
+                </div>
+            </div>
+        }
+
+        <!-- Pagos Imputados a esta Factura -->
+        <div class="glass-panel">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.85rem; border-bottom: 1px solid var(--border); padding-bottom: 0.45rem;">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin: 0;">
+                    <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago Imputadas
+                </h3>
+                @if (Model.Status == PurchaseStatus.Received && Model.PendingAmount > 0.01m)
+                {
+                    <a asp-controller="PaymentReceipts" asp-action="Create" asp-route-supplierId="@Model.SupplierId" asp-route-purchaseId="@Model.Id" class="btn-primary btn-sm" style="background:#10b981;">
+                        <i class="fa-solid fa-plus"></i> Imputar Pago
+                    </a>
+                }
+            </div>
+
+            @if (!activeAllocations.Any())
             {
-                <div class="glass-panel" style="margin-top: 1.5rem; border-color: #ef4444; background: rgba(239, 68, 68, 0.05);">
-                    <h3 style="margin-top: 0; color: #ef4444; font-size: 1.1rem;">⚠️ Auditoría de Recepción: Discrepancias Detectadas</h3>
-                    <p style="opacity: 0.8; font-size: 0.9rem;">Los siguientes productos se recibieron con cantidades distintas a las pedidas originalmente:</p>
-                    <ul style="margin-bottom: 0;">
-                        @foreach (var d in discrepancies)
-                        {
-                            <li style="margin-bottom: 0.5rem;">
-                                <strong>@d.Product?.Name</strong>: 
-                                @if ((d.ReceivedQuantity ?? 0) < d.Quantity)
-                                {
-                                    <span style="color: #ef4444;">FALTANTE de @(d.Quantity - (d.ReceivedQuantity ?? 0)) unidades</span>
-                                }
-                                else
-                                {
-                                    <span style="color: #10b981;">EXCEDENTE de @((d.ReceivedQuantity ?? 0) - d.Quantity) unidades</span>
-                                }
-                                <br/>
-                                <small style="opacity: 0.6;">Pedido: @d.Quantity | Recibido: @(d.ReceivedQuantity ?? 0)</small>
-                            </li>
-                        }
-                    </ul>
+                <div style="text-align: center; color: var(--text-muted); padding: 1.5rem; font-size: 0.86rem;">
+                    Esta factura todavía no tiene Órdenes de Pago imputadas.
                 </div>
             }
             else
             {
-                <div class="glass-panel" style="margin-top: 1.5rem; border-color: #10b981; background: rgba(16, 185, 129, 0.05); text-align: center; padding: 1rem;">
-                    <span style="color: #10b981; font-weight: 600;">✅ Recepción Completa: Todos los productos coinciden con el pedido.</span>
+                <div class="gq-table-wrap">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>N° OP</th>
+                                <th>Fecha Pago</th>
+                                <th>Medios de Pago</th>
+                                <th style="text-align: right;">Imputado</th>
+                                <th style="text-align: right;"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var alloc in activeAllocations)
+                            {
+                                var r = alloc.PaymentReceipt!;
+                                var pDate = r.PaymentDate.Year > 2000 ? r.PaymentDate : r.Date;
+                                var methods = r.Lines.Any()
+                                    ? string.Join(" + ", r.Lines.Select(l => l.PaymentMethod?.Name ?? "Pago"))
+                                    : (r.PaymentMethod?.Name ?? "-");
+                                <tr>
+                                    <td style="font-weight: 700; color: var(--accent);">@r.ReceiptNumber</td>
+                                    <td>@pDate.ToString("dd/MM/yyyy")</td>
+                                    <td>@methods</td>
+                                    <td style="text-align: right; font-weight: 700; color: #10b981;">$@alloc.AmountApplied.ToString("N2")</td>
+                                    <td style="text-align: right;">
+                                        <a asp-controller="PaymentReceipts" asp-action="Print" asp-route-id="@r.Id" target="_blank" class="btn-secondary btn-sm">
+                                            <i class="fa-solid fa-print"></i> OP
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
                 </div>
             }
-        }
+        </div>
+    </div>
+</div>
+
+<!-- Modal Anulación -->
+<div id="cancelPurchaseModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.65); z-index:1060; align-items:center; justify-content:center; backdrop-filter: blur(4px);">
+    <div class="glass-panel" style="width: 480px; max-width: 92vw; padding: 1.5rem;">
+        <h3 style="color: #ef4444; margin-bottom: 0.75rem;"><i class="fa-solid fa-triangle-exclamation"></i> Anular Comprobante</h3>
+        <p style="font-size: 0.86rem; color: var(--text-secondary); margin-bottom: 1rem;">
+            Si el comprobante fue recibido y movió stock, se revertirán los movimientos de inventario y se descontará de la cuenta corriente del proveedor.
+        </p>
+        <form asp-action="Delete" asp-route-id="@Model.Id" method="post">
+            @Html.AntiForgeryToken()
+            <div class="form-group">
+                <label>Motivo de anulación *</label>
+                <input type="text" name="cancelReason" class="form-control" required placeholder="Ej: Error de carga, comprobante duplicado..." />
+            </div>
+            <div style="display: flex; gap: 0.75rem; justify-content: flex-end; margin-top: 1.25rem;">
+                <button type="button" onclick="document.getElementById('cancelPurchaseModal').style.display='none';" class="btn-secondary">Cancelar</button>
+                <button type="submit" class="btn-danger"><i class="fa-solid fa-ban"></i> Confirmar Anulación</button>
+            </div>
+        </form>
     </div>
 </div>
 
 <style>
-    .table th { border-top: none; opacity: 0.5; font-size: 0.75rem; text-transform: uppercase; }
-    .table td { border-color: rgba(255,255,255,0.05); }
+    .detail-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+    .detail-lbl { display: block; font-size: 0.73rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .summary-line { display: flex; justify-content: space-between; font-size: 0.88rem; margin-bottom: 0.45rem; }
 </style>

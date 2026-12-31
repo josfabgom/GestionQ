@@ -39,11 +39,36 @@ namespace GestionQ.Domain.Entities
         public int? TaxConditionId { get; set; }
         public TaxCondition? TaxCondition { get; set; }
 
+        [StringLength(100)]
+        [Display(Name = "Banco")]
+        public string? BankName { get; set; }
+
+        [StringLength(40)]
+        [Display(Name = "CBU / CVU")]
+        public string? CbuCvu { get; set; }
+
+        [StringLength(100)]
+        [Display(Name = "Alias Bancario")]
+        public string? BankAlias { get; set; }
+
+        [Display(Name = "Plazo de Pago Habitual (días)")]
+        [Range(0, 365)]
+        public int DefaultPaymentTermDays { get; set; } = 0;
+
+        [Display(Name = "Límite de Crédito")]
+        public decimal? CreditLimit { get; set; }
+
+        [StringLength(500)]
+        [Display(Name = "Observaciones")]
+        public string? Notes { get; set; }
+
         public bool IsActive { get; set; } = true;
 
         public decimal Balance { get; set; } = 0;
 
         public ICollection<Purchase> Purchases { get; set; } = new List<Purchase>();
         public ICollection<SupplierPayment> Payments { get; set; } = new List<SupplierPayment>();
+        public ICollection<PaymentReceipt> PaymentReceipts { get; set; } = new List<PaymentReceipt>();
+        public ICollection<SupplierAccountAdjustment> Adjustments { get; set; } = new List<SupplierAccountAdjustment>();
     }
 }

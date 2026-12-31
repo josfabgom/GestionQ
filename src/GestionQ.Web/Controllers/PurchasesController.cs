@@ -1,12 +1,13 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
+using GestionQ.Domain.Constants;
 using GestionQ.Domain.Entities;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Infrastructure.Services;
+using GestionQ.Web.Models;
 using GestionQ.Web.Services;
 using Microsoft.AspNetCore.Authorization;
-
-using GestionQ.Domain.Constants;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 
 namespace GestionQ.Web.Controllers
 {
@@ -17,20 +18,40 @@ namespace GestionQ.Web.Controllers
         private readonly IWebHostEnvironment _env;
         private readonly IBranchContextService _branchContext;
         private readonly IStockService _stockService;
+        private readonly ISupplierAccountService _accountService;
+        private readonly UserManager<IdentityUser> _userManager;
+        private readonly IInvoicePdfParserService _pdfParser;
+        private readonly IConfiguration _configuration;
 
         public PurchasesController(
             ApplicationDbContext context,
             IWebHostEnvironment env,
             IBranchContextService branchContext,
-            IStockService stockService)
+            IStockService stockService,
+            ISupplierAccountService accountService,
+            UserManager<IdentityUser> userManager,
+            IInvoicePdfParserService pdfParser,
+            IConfiguration configuration)
         {
             _context = context;
             _env = env;
             _branchContext = branchContext;
             _stockService = stockService;
+            _accountService = accountService;
+            _userManager = userManager;
+            _pdfParser = pdfParser;
+            _configuration = configuration;
         }
 
-        public async Task<IActionResult> Index(string? q, string? statusFilter, int page = 1, int pageSize = 50)
+        public async Task<IActionResult> Index(
+            string? q,
+            string? statusFilter,
+            string? paymentFilter,
+            int? supplierId,
+            DateTime? fromDate,
+            DateTime? toDate,
+            int page = 1,
+            int pageSize = 50)
         {
             page = Math.Max(1, page);
             pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
@@ -47,114 +68,265 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(p => p.BranchId == currentBranchId.Value);
             }
 
+            if (supplierId.HasValue)
+            {
+                query = query.Where(p => p.SupplierId == supplierId.Value);
+            }
+
+            if (fromDate.HasValue)
+            {
+                var start = fromDate.Value.Date;
+                query = query.Where(p => (p.InvoiceDate.Year > 2000 ? p.InvoiceDate : p.Date) >= start);
+            }
+
+            if (toDate.HasValue)
+            {
+                var end = toDate.Value.Date.AddDays(1);
+                query = query.Where(p => (p.InvoiceDate.Year > 2000 ? p.InvoiceDate : p.Date) < end);
+            }
+
             if (!string.IsNullOrWhiteSpace(q))
             {
                 var term = q.Trim();
                 query = query.Where(p =>
                     (p.ReferenceNumber != null && p.ReferenceNumber.Contains(term)) ||
-                    (p.Supplier != null && p.Supplier.Name.Contains(term)));
+                    (p.Notes != null && p.Notes.Contains(term)) ||
+                    (p.Supplier != null && (p.Supplier.Name.Contains(term) || (p.Supplier.TaxId != null && p.Supplier.TaxId.Contains(term)))));
             }
 
             if (statusFilter == "pending")
-            {
                 query = query.Where(p => p.Status == PurchaseStatus.Pending);
-            }
             else if (statusFilter == "received")
-            {
                 query = query.Where(p => p.Status == PurchaseStatus.Received);
+            else if (statusFilter == "cancelled")
+                query = query.Where(p => p.Status == PurchaseStatus.Cancelled);
+            else
+                query = query.Where(p => p.Status != PurchaseStatus.Cancelled);
+
+            var today = DateTime.Today;
+            if (paymentFilter == "unpaid")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Received &&
+                                         p.DocumentType != PurchaseDocumentType.CreditNote &&
+                                         p.PaidAmount <= 0.005m && p.TotalAmount > 0);
+            }
+            else if (paymentFilter == "partial")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Received &&
+                                         p.DocumentType != PurchaseDocumentType.CreditNote &&
+                                         p.PaidAmount > 0.005m && p.PaidAmount < p.TotalAmount - 0.005m);
+            }
+            else if (paymentFilter == "paid")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Received &&
+                                         (p.DocumentType == PurchaseDocumentType.CreditNote || p.PaidAmount >= p.TotalAmount - 0.005m));
+            }
+            else if (paymentFilter == "overdue")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Received &&
+                                         p.DocumentType != PurchaseDocumentType.CreditNote &&
+                                         p.DueDate != null && p.DueDate < today &&
+                                         p.TotalAmount > p.PaidAmount + 0.005m);
             }
 
-            int totalItems = await query.CountAsync();
+            // KPIs sobre el universo filtrado
+            var kpiRows = await query
+                .Select(p => new { p.Status, p.DocumentType, p.TotalAmount, p.PaidAmount, p.DueDate })
+                .ToListAsync();
+
+            decimal kpiTotal = kpiRows.Where(x => x.Status != PurchaseStatus.Cancelled)
+                .Sum(x => x.DocumentType == PurchaseDocumentType.CreditNote ? -x.TotalAmount : x.TotalAmount);
+            decimal kpiPendingPay = kpiRows
+                .Where(x => x.Status == PurchaseStatus.Received && x.DocumentType != PurchaseDocumentType.CreditNote && x.TotalAmount > x.PaidAmount)
+                .Sum(x => x.TotalAmount - x.PaidAmount);
+            decimal kpiOverdue = kpiRows
+                .Where(x => x.Status == PurchaseStatus.Received && x.DocumentType != PurchaseDocumentType.CreditNote && x.DueDate.HasValue && x.DueDate.Value.Date < today && x.TotalAmount > x.PaidAmount)
+                .Sum(x => x.TotalAmount - x.PaidAmount);
+            int kpiPendingReceive = kpiRows.Count(x => x.Status == PurchaseStatus.Pending);
+
+            int totalItems = kpiRows.Count;
             var purchases = await query
-                .OrderByDescending(p => p.Date)
+                .OrderByDescending(p => p.InvoiceDate.Year > 2000 ? p.InvoiceDate : p.Date)
+                .ThenByDescending(p => p.Id)
                 .Skip((page - 1) * pageSize)
                 .Take(pageSize)
                 .ToListAsync();
 
             ViewBag.SearchQuery = q;
             ViewBag.StatusFilter = statusFilter;
-            ViewBag.Pagination = new Models.PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
+            ViewBag.PaymentFilter = paymentFilter;
+            ViewBag.SupplierId = supplierId;
+            ViewBag.FromDate = fromDate;
+            ViewBag.ToDate = toDate;
+            ViewBag.Suppliers = await _context.Suppliers.AsNoTracking().Where(s => s.IsActive).OrderBy(s => s.Name).ToListAsync();
+            ViewBag.KpiTotal = kpiTotal;
+            ViewBag.KpiPendingPay = kpiPendingPay;
+            ViewBag.KpiOverdue = kpiOverdue;
+            ViewBag.KpiPendingReceive = kpiPendingReceive;
+            ViewBag.Pagination = new PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
             return View(purchases);
         }
-        [Authorize(Policy = Permissions.Purchases.Create)]
 
-        public async Task<IActionResult> Create()
+        [Authorize(Policy = Permissions.Purchases.Create)]
+        public async Task<IActionResult> Create(int? supplierId, PurchaseDocumentType? documentType, int? relatedPurchaseId)
         {
-            ViewBag.Suppliers = await _context.Suppliers.Where(s => s.IsActive).ToListAsync();
+            Purchase? related = null;
+            if (relatedPurchaseId.HasValue)
+            {
+                related = await _context.Purchases
+                    .AsNoTracking()
+                    .Include(p => p.Supplier)
+                    .FirstOrDefaultAsync(p => p.Id == relatedPurchaseId.Value);
+                if (related != null && !supplierId.HasValue)
+                {
+                    supplierId = related.SupplierId;
+                }
+            }
+
+            ViewBag.Suppliers = await _context.Suppliers
+                .AsNoTracking()
+                .Include(s => s.TaxCondition)
+                .Where(s => s.IsActive)
+                .OrderBy(s => s.Name)
+                .ToListAsync();
             ViewBag.Branches = await _branchContext.GetAccessibleBranchesAsync();
             ViewBag.DefaultBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+            ViewBag.PaymentMethods = await _context.PaymentMethods.AsNoTracking().Where(m => m.IsActive).OrderBy(m => m.Name).ToListAsync();
+            ViewBag.VatRates = await _context.VatRates.AsNoTracking().Where(v => v.IsActive).OrderByDescending(v => v.Rate).ToListAsync();
+            ViewBag.PreselectedSupplierId = supplierId;
+            ViewBag.PreselectedDocumentType = documentType ?? PurchaseDocumentType.Invoice;
+            ViewBag.RelatedPurchase = related;
+
             return View();
         }
+
         [HttpPost]
         [Authorize(Policy = Permissions.Purchases.Create)]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> Create([FromForm] Models.PurchaseViewModel vm)
+        public async Task<IActionResult> Create([FromForm] PurchaseViewModel vm)
         {
-            var items = System.Text.Json.JsonSerializer.Deserialize<List<PurchaseItem>>(vm.ItemsJson, new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var dtoItems = System.Text.Json.JsonSerializer.Deserialize<List<PurchaseItemInputDto>>(
+                string.IsNullOrWhiteSpace(vm.ItemsJson) ? "[]" : vm.ItemsJson,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
 
-            if (items == null || !items.Any())
+            bool isExpense = string.Equals(vm.EntryMode, "expense", StringComparison.OrdinalIgnoreCase);
+            bool isPending = string.Equals(vm.EntryMode, "pending", StringComparison.OrdinalIgnoreCase);
+            bool isImmediate = !isExpense && !isPending;
+            bool isCreditNote = vm.DocumentType == PurchaseDocumentType.CreditNote;
+
+            if (!isExpense && !isCreditNote && !dtoItems.Any())
             {
-                return Json(new { success = false, message = "La compra no tiene items" });
+                return Json(new { success = false, message = "Agregá al menos un producto o seleccioná el modo 'Gasto / Servicio sin stock'." });
             }
 
-            // Validar duplicado de comprobante para el mismo proveedor
-            if (!string.IsNullOrEmpty(vm.ReferenceNumber))
+            // Construir ReferenceNumber normalizado
+            string? referenceNumber = vm.ReferenceNumber?.Trim();
+            string? posPart = vm.PointOfSale?.Trim();
+            string? numPart = vm.VoucherNumber?.Trim();
+
+            if (string.IsNullOrWhiteSpace(referenceNumber) && (!string.IsNullOrWhiteSpace(posPart) || !string.IsNullOrWhiteSpace(numPart)))
             {
-                bool exists = await _context.Purchases.AnyAsync(p => 
-                    p.SupplierId == vm.SupplierId && 
-                    p.ReferenceNumber == vm.ReferenceNumber);
-                
+                string pStr = (posPart ?? "0").PadLeft(5, '0');
+                if (pStr.Length > 5) pStr = pStr.Substring(0, 5);
+                string nStr = (numPart ?? "0").PadLeft(8, '0');
+                if (nStr.Length > 8) nStr = nStr.Substring(0, 8);
+                referenceNumber = $"{pStr}-{nStr}";
+            }
+
+            if (!string.IsNullOrWhiteSpace(referenceNumber))
+            {
+                bool exists = await _context.Purchases.AnyAsync(p =>
+                    p.Status != PurchaseStatus.Cancelled &&
+                    p.SupplierId == vm.SupplierId &&
+                    p.DocumentType == vm.DocumentType &&
+                    p.VoucherLetter == vm.VoucherLetter &&
+                    p.ReferenceNumber == referenceNumber);
+
                 if (exists)
                 {
-                    return Json(new { success = false, message = $"El comprobante Nro {vm.ReferenceNumber} ya existe para este proveedor." });
+                    return Json(new { success = false, message = $"El comprobante {vm.VoucherLetter} {referenceNumber} ya existe para este proveedor." });
                 }
             }
             else
             {
-                // Generar número interno
                 var setting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "NextInternalSupplierNumber");
                 int nextNum = 1;
                 if (setting != null && int.TryParse(setting.Value, out var num))
                 {
                     nextNum = num;
                 }
-                
-                vm.ReferenceNumber = "INT-" + nextNum.ToString("D8");
-                
-                // Actualizar configuración
+                referenceNumber = "INT-" + nextNum.ToString("D8");
                 if (setting == null)
-                {
                     _context.SystemSettings.Add(new SystemSetting { Key = "NextInternalSupplierNumber", Value = (nextNum + 1).ToString() });
-                }
                 else
-                {
                     setting.Value = (nextNum + 1).ToString();
-                }
             }
 
+            decimal totalAmount = Math.Round(vm.TotalAmount, 2);
+            if (totalAmount <= 0)
+            {
+                decimal computed = Math.Round(
+                    vm.NetAmount + vm.ExemptAmount - vm.DiscountAmount + vm.VatAmount + vm.PerceptionsAmount + vm.InternalTaxesAmount,
+                    2);
+                totalAmount = computed;
+            }
+
+            if (totalAmount <= 0)
+            {
+                return Json(new { success = false, message = "El importe total del comprobante debe ser mayor a $0." });
+            }
+
+            if (vm.PayNow && vm.PaymentCondition == PurchasePaymentCondition.Cash && !isCreditNote && !isPending && !vm.PaymentMethodId.HasValue)
+            {
+                return Json(new { success = false, message = "Seleccioná un medio de pago para registrar el pago al contado." });
+            }
+
+            var user = await _userManager.GetUserAsync(User);
             int targetBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(vm.BranchId);
+            var targetBranch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == targetBranchId);
 
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                bool affectsStock = !isExpense && dtoItems.Any();
+                var invoiceDate = vm.InvoiceDate.Year > 2000 ? vm.InvoiceDate.Date : DateTime.Today;
+
                 var purchase = new Purchase
                 {
                     SupplierId = vm.SupplierId,
                     BranchId = targetBranchId,
-                    ReferenceNumber = vm.ReferenceNumber,
+                    DocumentType = vm.DocumentType,
+                    PaymentCondition = vm.PaymentCondition,
+                    InvoiceDate = invoiceDate,
+                    DueDate = vm.PaymentCondition == PurchasePaymentCondition.Cash ? invoiceDate : vm.DueDate?.Date,
+                    PointOfSale = posPart,
+                    VoucherNumber = numPart,
+                    ReferenceNumber = referenceNumber,
                     VoucherLetter = vm.VoucherLetter,
-                    Notes = vm.Notes,
+                    RelatedPurchaseId = vm.RelatedPurchaseId,
+                    AffectsStock = affectsStock,
+                    CostsIncludeVat = vm.CostsIncludeVat,
+                    NetAmount = Math.Round(vm.NetAmount, 2),
+                    ExemptAmount = Math.Round(vm.ExemptAmount, 2),
+                    DiscountAmount = Math.Round(vm.DiscountAmount, 2),
+                    VatAmount = Math.Round(vm.VatAmount, 2),
+                    PerceptionsAmount = Math.Round(vm.PerceptionsAmount, 2),
+                    InternalTaxesAmount = Math.Round(vm.InternalTaxesAmount, 2),
+                    TotalAmount = totalAmount,
+                    PaidAmount = 0m,
+                    Notes = vm.Notes?.Trim(),
                     Date = DateTime.Now,
-                    TotalAmount = items.Sum(i => i.Quantity * i.UnitCost),
-                    Status = PurchaseStatus.Pending
+                    Status = isPending ? PurchaseStatus.Pending : PurchaseStatus.Received,
+                    CreatedByUserId = user?.Id
                 };
 
-                if (vm.ImageFile != null)
+                if (vm.ImageFile != null && vm.ImageFile.Length > 0)
                 {
                     string uploadsFolder = Path.Combine(_env.WebRootPath, "uploads", "purchases");
                     if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
-                    
-                    string uniqueFileName = Guid.NewGuid().ToString() + "_" + vm.ImageFile.FileName;
+
+                    string safeFileName = Path.GetFileName(vm.ImageFile.FileName);
+                    string uniqueFileName = Guid.NewGuid().ToString("N") + "_" + safeFileName;
                     string filePath = Path.Combine(uploadsFolder, uniqueFileName);
                     using (var fileStream = new FileStream(filePath, FileMode.Create))
                     {
@@ -166,40 +338,145 @@ namespace GestionQ.Web.Controllers
                 _context.Purchases.Add(purchase);
                 await _context.SaveChangesAsync();
 
-                foreach (var item in items)
+                foreach (var dto in dtoItems)
                 {
-                    item.PurchaseId = purchase.Id;
+                    if (dto.Quantity <= 0) continue;
+                    var item = new PurchaseItem
+                    {
+                        PurchaseId = purchase.Id,
+                        ProductId = dto.ProductId,
+                        Description = dto.Description,
+                        Quantity = dto.Quantity,
+                        ReceivedQuantity = isPending ? null : dto.Quantity,
+                        UnitCost = dto.UnitCost,
+                        DiscountPercent = dto.DiscountPercent,
+                        VatRate = dto.VatRate,
+                        VatAmount = Math.Round(dto.VatAmount, 2)
+                    };
                     _context.PurchaseItems.Add(item);
+                    purchase.Items.Add(item);
                 }
 
                 await _context.SaveChangesAsync();
+
+                // Si es ingreso inmediato (o NC con devolución de stock), impactar stock y costos
+                if (!isPending && affectsStock)
+                {
+                    await ApplyStockAndPricingAsync(purchase, targetBranchId, targetBranch, isCreditNote);
+                }
+
+                // Si es pago contado inmediato -> emitir Orden de Pago automática
+                int? createdReceiptId = null;
+                if (!isPending && !isCreditNote && vm.PaymentCondition == PurchasePaymentCondition.Cash && vm.PayNow && vm.PaymentMethodId.HasValue)
+                {
+                    string receiptNumber = await _accountService.GenerateNextReceiptNumberAsync();
+                    var receipt = new PaymentReceipt
+                    {
+                        ReceiptNumber = receiptNumber,
+                        Date = DateTime.Now,
+                        PaymentDate = invoiceDate,
+                        Amount = purchase.TotalAmount,
+                        UnallocatedAmount = 0m,
+                        Concept = $"Pago Contado {purchase.DocumentTypeShortLabel} {purchase.VoucherLetter} {purchase.ReferenceNumber}",
+                        SupplierId = purchase.SupplierId,
+                        PurchaseId = purchase.Id,
+                        BranchId = targetBranchId,
+                        PaymentMethodId = vm.PaymentMethodId.Value,
+                        ReferenceNumber = vm.PaymentReference?.Trim(),
+                        Status = PaymentReceiptStatus.Active,
+                        UserId = user?.Id
+                    };
+
+                    receipt.Allocations.Add(new PaymentReceiptAllocation
+                    {
+                        PurchaseId = purchase.Id,
+                        AmountApplied = purchase.TotalAmount
+                    });
+
+                    receipt.Lines.Add(new PaymentReceiptLine
+                    {
+                        PaymentMethodId = vm.PaymentMethodId.Value,
+                        Amount = purchase.TotalAmount,
+                        ReferenceNumber = vm.PaymentReference?.Trim(),
+                        CheckStatus = CheckClearingStatus.None,
+                        AffectsCentralCash = vm.AffectsCentralCash
+                    });
+
+                    _context.PaymentReceipts.Add(receipt);
+                    purchase.PaidAmount = purchase.TotalAmount;
+
+                    if (vm.AffectsCentralCash)
+                    {
+                        _context.CentralCashMovements.Add(new CentralCashMovement
+                        {
+                            Date = DateTime.Now,
+                            Type = "Egreso",
+                            Amount = purchase.TotalAmount,
+                            Concept = $"Orden de Pago {receiptNumber} - Compra {purchase.VoucherLetter} {purchase.ReferenceNumber}",
+                            UserId = user?.Id,
+                            BranchId = targetBranchId,
+                            PaymentReceipt = receipt
+                        });
+                    }
+
+                    await _context.SaveChangesAsync();
+                    createdReceiptId = receipt.Id;
+                }
+
+                await _context.SaveChangesAsync();
+
+                // Recalcular saldo exacto del proveedor si no quedó pendiente
+                if (!isPending)
+                {
+                    await _accountService.RecalculateSupplierBalanceAsync(purchase.SupplierId, saveChanges: true);
+                }
+
                 await transaction.CommitAsync();
 
-                return Json(new { success = true, purchaseId = purchase.Id });
+                return Json(new
+                {
+                    success = true,
+                    purchaseId = purchase.Id,
+                    paymentReceiptId = createdReceiptId,
+                    message = isPending
+                        ? "Pedido de compra guardado como pendiente de recepción."
+                        : "Comprobante registrado correctamente."
+                });
             }
             catch (Exception ex)
             {
                 await transaction.RollbackAsync();
-                return Json(new { success = false, message = ex.Message });
+                return Json(new { success = false, message = "Error al guardar la compra: " + ex.Message });
             }
         }
 
         public async Task<IActionResult> Details(int id)
         {
             var purchase = await _context.Purchases
+                .AsNoTracking()
                 .Include(p => p.Supplier)
+                    .ThenInclude(s => s!.TaxCondition)
+                .Include(p => p.Branch)
+                .Include(p => p.RelatedPurchase)
+                .Include(p => p.CreatedByUser)
                 .Include(p => p.Items)
                     .ThenInclude(i => i.Product)
+                .Include(p => p.PaymentAllocations)
+                    .ThenInclude(a => a.PaymentReceipt)
+                        .ThenInclude(r => r!.Lines)
+                            .ThenInclude(l => l.PaymentMethod)
                 .FirstOrDefaultAsync(p => p.Id == id);
 
             if (purchase == null) return NotFound();
             return View(purchase);
         }
 
+        [Authorize(Policy = Permissions.Purchases.Edit)]
         public async Task<IActionResult> Receive(int id)
         {
             var purchase = await _context.Purchases
                 .Include(p => p.Supplier)
+                .Include(p => p.Branch)
                 .Include(p => p.Items)
                     .ThenInclude(i => i.Product)
                 .FirstOrDefaultAsync(p => p.Id == id);
@@ -209,6 +486,7 @@ namespace GestionQ.Web.Controllers
         }
 
         [HttpPost]
+        [Authorize(Policy = Permissions.Purchases.Edit)]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Receive(int id, List<PurchaseItemUpdateModel> receivedItems)
         {
@@ -225,155 +503,557 @@ namespace GestionQ.Web.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
+                decimal newNet = 0m;
+                decimal newVat = 0m;
+
                 foreach (var itemUpdate in receivedItems)
                 {
                     var item = purchase.Items.FirstOrDefault(i => i.Id == itemUpdate.Id);
                     if (item != null)
                     {
-                        item.ReceivedQuantity = itemUpdate.ReceivedQuantity;
-
-                        var product = await _context.Products.Include(p => p.VatRate).FirstOrDefaultAsync(p => p.Id == item.ProductId);
-                        if (product != null)
+                        item.ReceivedQuantity = Math.Max(0m, itemUpdate.ReceivedQuantity);
+                        decimal lineSubtotal = item.SubTotal;
+                        if (purchase.CostsIncludeVat && item.VatRate > 0)
                         {
-                            await _stockService.AdjustStockAsync(
-                                targetBranchId,
-                                product.Id,
-                                itemUpdate.ReceivedQuantity,
-                                MovementType.Purchase,
-                                $"Recepción Compra #{purchase.Id} - Ref: {purchase.ReferenceNumber}",
-                                purchaseId: purchase.Id,
-                                saveChanges: false);
-
-                            var bp = await _stockService.GetOrCreateBranchProductAsync(targetBranchId, product.Id);
-
-                            // Actualizar costo y precio en la sucursal que recibió la compra
-                            decimal vatMultiplier = 1 + ((product.VatRate?.Rate ?? 0) / 100);
-                            decimal margin = bp.ProfitMargin;
-                            decimal internalTax = bp.InternalTax;
-                            if (margin == 0 && bp.BaseCost == 0)
-                            {
-                                var latestPrice = await _context.ProductPrices
-                                    .Where(pp => pp.ProductId == product.Id && (pp.BranchId == targetBranchId || pp.BranchId == null))
-                                    .OrderByDescending(pp => pp.UpdateDate)
-                                    .FirstOrDefaultAsync();
-                                margin = latestPrice?.ProfitMargin ?? 0;
-                                internalTax = latestPrice?.InternalTax ?? 0;
-                            }
-
-                            decimal profitMultiplier = 1 + (margin / 100);
-                            decimal newPrice = Math.Round((item.UnitCost * vatMultiplier * profitMultiplier) + internalTax, 2);
-
-                            bp.BaseCost = item.UnitCost;
-                            bp.ProfitMargin = margin;
-                            bp.InternalTax = internalTax;
-                            if (newPrice > 0)
-                            {
-                                bp.Price = newPrice;
-                                bp.NeedsLabelPrint = true;
-                            }
-                            bp.LastModified = DateTime.Now;
-
-                            if (targetBranch?.IsMainBranch == true && newPrice > 0)
-                            {
-                                product.Price = newPrice;
-                                product.NeedsLabelPrint = true;
-                            }
-
-                            _context.ProductPrices.Add(new ProductPrice
-                            {
-                                ProductId = product.Id,
-                                BranchId = targetBranchId,
-                                BaseCost = item.UnitCost,
-                                ProfitMargin = margin,
-                                InternalTax = internalTax,
-                                FinalPrice = bp.Price,
-                                UpdateDate = DateTime.Now
-                            });
+                            decimal netLine = Math.Round(lineSubtotal / (1m + item.VatRate / 100m), 2);
+                            item.VatAmount = Math.Round(lineSubtotal - netLine, 2);
+                            newNet += netLine;
+                            newVat += item.VatAmount;
+                        }
+                        else
+                        {
+                            item.VatAmount = Math.Round(lineSubtotal * (item.VatRate / 100m), 2);
+                            newNet += lineSubtotal;
+                            newVat += item.VatAmount;
                         }
                     }
                 }
 
+                await ApplyStockAndPricingAsync(purchase, targetBranchId, targetBranch, purchase.DocumentType == PurchaseDocumentType.CreditNote);
+
                 purchase.Status = PurchaseStatus.Received;
-                purchase.Date = DateTime.Now; // Update date to arrival date
-                
-                // Actualizar saldo del proveedor (sumar la deuda por lo recibido)
-                var supplier = await _context.Suppliers.FindAsync(purchase.SupplierId);
-                if (supplier != null)
-                {
-                    // Recalcular TotalAmount en base a lo recibido realmente
-                    decimal actualTotal = purchase.Items.Sum(i => (i.ReceivedQuantity ?? i.Quantity) * i.UnitCost);
-                    purchase.TotalAmount = actualTotal;
-                    supplier.Balance += actualTotal;
-                    _context.Suppliers.Update(supplier);
-                }
+                purchase.Date = DateTime.Now; // Fecha real de llegada sin alterar InvoiceDate
+                purchase.NetAmount = Math.Round(newNet, 2);
+                purchase.VatAmount = Math.Round(newVat, 2);
+                purchase.TotalAmount = Math.Round(
+                    purchase.NetAmount + purchase.ExemptAmount - purchase.DiscountAmount + purchase.VatAmount + purchase.PerceptionsAmount + purchase.InternalTaxesAmount,
+                    2);
 
                 await _context.SaveChangesAsync();
+                await _accountService.RecalculateSupplierBalanceAsync(purchase.SupplierId, saveChanges: true);
                 await transaction.CommitAsync();
 
+                TempData["Success"] = $"Compra #{purchase.Id} recibida. Stock, costos y cuenta corriente actualizados.";
                 return RedirectToAction(nameof(Details), new { id = id });
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 await transaction.RollbackAsync();
-                throw;
+                TempData["Error"] = "Error al recibir la compra: " + ex.Message;
+                return RedirectToAction(nameof(Details), new { id = id });
             }
         }
 
         [HttpPost, ActionName("Delete")]
+        [Authorize(Policy = Permissions.Purchases.Delete)]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> DeleteConfirmed(int id)
+        public async Task<IActionResult> DeleteConfirmed(int id, string? cancelReason)
         {
             var purchase = await _context.Purchases
                 .Include(p => p.Items)
+                .Include(p => p.PaymentAllocations)
+                    .ThenInclude(a => a.PaymentReceipt)
                 .FirstOrDefaultAsync(m => m.Id == id);
 
             if (purchase == null) return NotFound();
+            if (purchase.Status == PurchaseStatus.Cancelled)
+            {
+                TempData["Message"] = "Este comprobante ya se encuentra anulado.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            // Bloquear anulación si tiene pagos activos imputados
+            var activeAllocations = purchase.PaymentAllocations
+                .Where(a => a.PaymentReceipt != null && a.PaymentReceipt.Status == PaymentReceiptStatus.Active)
+                .ToList();
+
+            if (activeAllocations.Any() || purchase.PaidAmount > 0.005m)
+            {
+                string ops = string.Join(", ", activeAllocations.Select(a => a.PaymentReceipt!.ReceiptNumber).Distinct());
+                TempData["Error"] = string.IsNullOrEmpty(ops)
+                    ? "No se puede anular esta factura porque tiene pagos imputados. Anulá primero las Órdenes de Pago asociadas."
+                    : $"No se puede anular esta factura porque está imputada en las Órdenes de Pago: {ops}. Anulá esas OP primero.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            var user = await _userManager.GetUserAsync(User);
 
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
-                // If it was received, we must reverse the stock in the purchase's branch
-                if (purchase.Status == PurchaseStatus.Received)
+                if (purchase.Status == PurchaseStatus.Received && purchase.AffectsStock && purchase.Items.Any())
                 {
                     int targetBranchId = purchase.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+                    bool wasCreditNote = purchase.DocumentType == PurchaseDocumentType.CreditNote;
+
                     foreach (var item in purchase.Items)
                     {
                         decimal qtyToReverse = item.ReceivedQuantity ?? item.Quantity;
+                        if (qtyToReverse <= 0) continue;
+
                         await _stockService.AdjustStockAsync(
                             targetBranchId,
                             item.ProductId,
-                            -qtyToReverse,
-                            MovementType.AdjustmentOut,
-                            $"Anulación Compra #{purchase.Id} ({purchase.ReferenceNumber})",
+                            wasCreditNote ? qtyToReverse : -qtyToReverse,
+                            wasCreditNote ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
+                            $"Anulación {purchase.DocumentTypeShortLabel} #{purchase.Id} ({purchase.ReferenceNumber})",
+                            purchaseId: purchase.Id,
                             saveChanges: false);
-                    }
-
-                    // Restar deuda al proveedor
-                    var supplier = await _context.Suppliers.FindAsync(purchase.SupplierId);
-                    if (supplier != null)
-                    {
-                        supplier.Balance -= purchase.TotalAmount;
-                        _context.Suppliers.Update(supplier);
                     }
                 }
 
-                _context.Purchases.Remove(purchase);
+                // Soft-cancel auditable (nunca borrado físico que rompa trazabilidad)
+                purchase.Status = PurchaseStatus.Cancelled;
+                purchase.CancelledAt = DateTime.Now;
+                purchase.CancelReason = string.IsNullOrWhiteSpace(cancelReason) ? "Anulación manual" : cancelReason.Trim();
+                purchase.CancelledByUserId = user?.Id;
+
                 await _context.SaveChangesAsync();
+                await _accountService.RecalculateSupplierBalanceAsync(purchase.SupplierId, saveChanges: true);
                 await transaction.CommitAsync();
 
+                TempData["Success"] = $"Comprobante {purchase.VoucherLetter} {purchase.ReferenceNumber} anulado correctamente.";
                 return RedirectToAction(nameof(Index));
             }
-            catch (Exception)
+            catch (Exception ex)
             {
                 await transaction.RollbackAsync();
-                return BadRequest("Error al intentar anular la compra. Verifique que no existan dependencias.");
+                TempData["Error"] = "Error al anular el comprobante: " + ex.Message;
+                return RedirectToAction(nameof(Details), new { id });
             }
         }
 
-        private bool PurchaseExists(int id)
+        private async Task ApplyStockAndPricingAsync(
+            Purchase purchase,
+            int targetBranchId,
+            Branch? targetBranch,
+            bool isCreditNote)
         {
-            return _context.Purchases.Any(e => e.Id == id);
+            foreach (var item in purchase.Items)
+            {
+                decimal qty = item.ReceivedQuantity ?? item.Quantity;
+                if (qty <= 0) continue;
+
+                var product = await _context.Products
+                    .Include(p => p.VatRate)
+                    .FirstOrDefaultAsync(p => p.Id == item.ProductId);
+
+                if (product == null) continue;
+
+                await _stockService.AdjustStockAsync(
+                    targetBranchId,
+                    product.Id,
+                    isCreditNote ? -qty : qty,
+                    isCreditNote ? MovementType.AdjustmentOut : MovementType.Purchase,
+                    isCreditNote
+                        ? $"Devolución NC #{purchase.Id} - Ref: {purchase.ReferenceNumber}"
+                        : $"Recepción Compra #{purchase.Id} - Ref: {purchase.ReferenceNumber}",
+                    purchaseId: purchase.Id,
+                    saveChanges: false);
+
+                // Solo actualizar costos y precios de venta en compras/ND (no en devoluciones NC)
+                if (isCreditNote) continue;
+
+                var bp = await _stockService.GetOrCreateBranchProductAsync(targetBranchId, product.Id);
+
+                // Calcular costo unitario NETO real (descontando bonificación e IVA si el usuario cargó costos finales)
+                decimal netUnitCost = item.UnitCost * (1m - (item.DiscountPercent / 100m));
+                decimal effectiveVatRate = item.VatRate > 0 ? item.VatRate : (product.VatRate?.Rate ?? 0m);
+                if (purchase.CostsIncludeVat && effectiveVatRate > 0)
+                {
+                    netUnitCost = netUnitCost / (1m + (effectiveVatRate / 100m));
+                }
+                netUnitCost = Math.Round(netUnitCost, 2);
+
+                if (netUnitCost <= 0) continue;
+
+                decimal vatMultiplier = 1m + ((product.VatRate?.Rate ?? 0m) / 100m);
+                decimal margin = bp.ProfitMargin;
+                decimal internalTax = bp.InternalTax;
+                if (margin == 0 && bp.BaseCost == 0)
+                {
+                    var latestPrice = await _context.ProductPrices
+                        .Where(pp => pp.ProductId == product.Id && (pp.BranchId == targetBranchId || pp.BranchId == null))
+                        .OrderByDescending(pp => pp.UpdateDate)
+                        .FirstOrDefaultAsync();
+                    margin = latestPrice?.ProfitMargin ?? 0m;
+                    internalTax = latestPrice?.InternalTax ?? 0m;
+                }
+
+                decimal profitMultiplier = 1m + (margin / 100m);
+                decimal newPrice = Math.Round((netUnitCost * vatMultiplier * profitMultiplier) + internalTax, 2);
+
+                bp.BaseCost = netUnitCost;
+                bp.ProfitMargin = margin;
+                bp.InternalTax = internalTax;
+                if (newPrice > 0)
+                {
+                    bp.Price = newPrice;
+                    bp.NeedsLabelPrint = true;
+                }
+                bp.LastModified = DateTime.Now;
+
+                if (targetBranch?.IsMainBranch == true && newPrice > 0)
+                {
+                    product.Price = newPrice;
+                    product.NeedsLabelPrint = true;
+                }
+
+                _context.ProductPrices.Add(new ProductPrice
+                {
+                    ProductId = product.Id,
+                    BranchId = targetBranchId,
+                    BaseCost = netUnitCost,
+                    ProfitMargin = margin,
+                    InternalTax = internalTax,
+                    FinalPrice = bp.Price,
+                    UpdateDate = DateTime.Now
+                });
+            }
         }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Purchases.Create)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ParsePdf(IFormFile? pdfFile, int? branchId)
+        {
+            if (pdfFile == null || pdfFile.Length == 0)
+            {
+                return Json(new { success = false, message = "Seleccioná un archivo PDF." });
+            }
+
+            if (pdfFile.Length > 20 * 1024 * 1024)
+            {
+                return Json(new { success = false, message = "El archivo supera el límite de 20 MB." });
+            }
+
+            if (!pdfFile.FileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase) &&
+                !string.Equals(pdfFile.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                return Json(new { success = false, message = "El lector local solo procesa archivos PDF." });
+            }
+
+            string? ownCuit = _configuration["CompanyInfo:Cuit"];
+            if (string.IsNullOrWhiteSpace(ownCuit))
+            {
+                ownCuit = await _context.SystemSettings
+                    .AsNoTracking()
+                    .Where(s => s.Key == "AfipCuit" || s.Key == "CompanyCuit")
+                    .Select(s => s.Value)
+                    .FirstOrDefaultAsync();
+            }
+
+            ParsedInvoicePdfResult parsed;
+            using (var stream = pdfFile.OpenReadStream())
+            {
+                parsed = await _pdfParser.ParseAsync(stream, ownCuit);
+            }
+
+            if (!parsed.Success)
+            {
+                return Json(new { success = false, message = parsed.ErrorMessage ?? "No se pudo leer el PDF." });
+            }
+
+            // 1. Buscar proveedor por CUIT (o por nombre aproximado)
+            Supplier? matchedSupplier = null;
+            var allSuppliers = await _context.Suppliers
+                .AsNoTracking()
+                .Include(s => s.TaxCondition)
+                .Where(s => s.IsActive)
+                .ToListAsync();
+
+            string? parsedCuitDigits = NormalizeDigitsOnly(parsed.SupplierCuit);
+            if (!string.IsNullOrEmpty(parsedCuitDigits))
+            {
+                matchedSupplier = allSuppliers.FirstOrDefault(s => NormalizeDigitsOnly(s.TaxId) == parsedCuitDigits);
+            }
+
+            if (matchedSupplier == null && !string.IsNullOrWhiteSpace(parsed.SupplierNameGuess))
+            {
+                string normGuess = NormalizeText(parsed.SupplierNameGuess);
+                if (normGuess.Length >= 4)
+                {
+                    matchedSupplier = allSuppliers.FirstOrDefault(s =>
+                    {
+                        var normName = NormalizeText(s.Name);
+                        return normName.Contains(normGuess) || normGuess.Contains(normName);
+                    });
+                }
+            }
+
+            // 2. Verificar posible comprobante duplicado
+            bool isDuplicate = false;
+            if (matchedSupplier != null && !string.IsNullOrWhiteSpace(parsed.PointOfSale) && !string.IsNullOrWhiteSpace(parsed.VoucherNumber))
+            {
+                string refNum = $"{parsed.PointOfSale}-{parsed.VoucherNumber}";
+                var docType = parsed.DocumentType ?? PurchaseDocumentType.Invoice;
+                isDuplicate = await _context.Purchases.AnyAsync(p =>
+                    p.Status != PurchaseStatus.Cancelled &&
+                    p.SupplierId == matchedSupplier.Id &&
+                    p.DocumentType == docType &&
+                    p.VoucherLetter == parsed.VoucherLetter &&
+                    p.ReferenceNumber == refNum);
+            }
+
+            // 3. Cruzar ítems extraídos con productos de GestionQ
+            int targetBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(branchId);
+            var matchedItems = new List<object>();
+            var unmatchedItems = new List<object>();
+
+            if (parsed.Items.Any())
+            {
+                var mappings = matchedSupplier != null
+                    ? await _context.SupplierProductMappings
+                        .AsNoTracking()
+                        .Where(m => m.SupplierId == matchedSupplier.Id)
+                        .ToListAsync()
+                    : new List<SupplierProductMapping>();
+
+                var products = await _context.Products
+                    .AsNoTracking()
+                    .Include(p => p.VatRate)
+                    .Include(p => p.BranchProducts.Where(bp => bp.BranchId == targetBranchId))
+                    .Where(p => p.IsActive && !p.IsDepartment)
+                    .ToListAsync();
+
+                var productById = products.ToDictionary(p => p.Id);
+                var productTokens = products.ToDictionary(p => p.Id, p => Tokenize(p.Name));
+
+                foreach (var item in parsed.Items)
+                {
+                    Product? found = null;
+                    string matchType = "unmatched";
+                    decimal unitsPerPack = 1m;
+                    string normDesc = NormalizeText(item.Description);
+                    string? normSku = string.IsNullOrWhiteSpace(item.SupplierSku) ? null : item.SupplierSku.Trim().ToUpperInvariant();
+
+                    // Prioridad 1: Mapeo guardado por proveedor
+                    SupplierProductMapping? map = null;
+                    if (normSku != null)
+                    {
+                        map = mappings.FirstOrDefault(m => string.Equals(m.SupplierSku, normSku, StringComparison.OrdinalIgnoreCase));
+                    }
+                    if (map == null && !string.IsNullOrEmpty(normDesc))
+                    {
+                        map = mappings.FirstOrDefault(m => string.Equals(m.SupplierDescriptionNormalized, normDesc, StringComparison.OrdinalIgnoreCase));
+                    }
+                    if (map != null && productById.TryGetValue(map.ProductId, out var mappedProd))
+                    {
+                        found = mappedProd;
+                        matchType = "mapped";
+                        unitsPerPack = map.UnitsPerPack > 0 ? map.UnitsPerPack : 1m;
+                    }
+
+                    // Prioridad 2: Código de proveedor / Barcode / Código interno exacto
+                    if (found == null && normSku != null)
+                    {
+                        found = products.FirstOrDefault(p =>
+                            string.Equals(p.SupplierCode?.Trim(), normSku, StringComparison.OrdinalIgnoreCase) ||
+                            string.Equals(p.Barcode?.Trim(), normSku, StringComparison.OrdinalIgnoreCase) ||
+                            (int.TryParse(normSku, out int ic) && p.InternalCode == ic));
+                        if (found != null) matchType = "exact";
+                    }
+
+                    // Prioridad 3: Similitud por palabras sobre el nombre del producto
+                    if (found == null && normDesc.Length >= 4)
+                    {
+                        var itemTokens = Tokenize(item.Description);
+                        if (itemTokens.Count > 0)
+                        {
+                            Product? best = null;
+                            double bestScore = 0;
+                            foreach (var p in products)
+                            {
+                                var pTokens = productTokens[p.Id];
+                                if (pTokens.Count == 0) continue;
+                                int inter = itemTokens.Intersect(pTokens).Count();
+                                if (inter == 0) continue;
+                                double score = (double)inter / Math.Max(itemTokens.Count, pTokens.Count);
+                                if (score > bestScore)
+                                {
+                                    bestScore = score;
+                                    best = p;
+                                }
+                            }
+
+                            if (best != null && bestScore >= 0.55)
+                            {
+                                found = best;
+                                matchType = "suggested";
+                            }
+                        }
+                    }
+
+                    if (found != null)
+                    {
+                        var bp = found.BranchProducts.FirstOrDefault();
+                        decimal prevCost = bp?.BaseCost ?? 0m;
+                        decimal adjQty = Math.Round(item.Quantity * unitsPerPack, 3);
+                        decimal adjUnitCost = unitsPerPack > 1m
+                            ? Math.Round(item.UnitCost / unitsPerPack, 2)
+                            : item.UnitCost;
+
+                        matchedItems.Add(new
+                        {
+                            productId = found.Id,
+                            name = found.Name,
+                            quantity = adjQty,
+                            unitCost = adjUnitCost,
+                            previousBaseCost = prevCost,
+                            discountPercent = item.DiscountPercent,
+                            vatRate = item.VatRate > 0 ? item.VatRate : (found.VatRate?.Rate ?? 21m),
+                            isPesable = found.IsPesable,
+                            matchType,
+                            unitsPerPack,
+                            sourceSku = item.SupplierSku,
+                            sourceDescription = item.Description
+                        });
+                    }
+                    else
+                    {
+                        unmatchedItems.Add(new
+                        {
+                            supplierSku = item.SupplierSku,
+                            description = item.Description,
+                            quantity = item.Quantity,
+                            unitCost = item.UnitCost,
+                            discountPercent = item.DiscountPercent,
+                            vatRate = item.VatRate,
+                            lineSubtotal = item.LineSubtotal
+                        });
+                    }
+                }
+            }
+
+            return Json(new
+            {
+                success = true,
+                qrDetected = parsed.QrDetected,
+                textDetected = parsed.TextDetected,
+                appearsScannedImage = parsed.AppearsScannedImage,
+                pageCount = parsed.PageCount,
+                isDuplicate,
+                supplierMatched = matchedSupplier != null,
+                supplierId = matchedSupplier?.Id,
+                supplierName = matchedSupplier?.Name ?? parsed.SupplierNameGuess,
+                supplierCuit = parsed.SupplierCuit,
+                documentType = (int)(parsed.DocumentType ?? PurchaseDocumentType.Invoice),
+                voucherLetter = parsed.VoucherLetter,
+                pointOfSale = parsed.PointOfSale,
+                voucherNumber = parsed.VoucherNumber,
+                invoiceDate = parsed.InvoiceDate?.ToString("yyyy-MM-dd"),
+                dueDate = parsed.DueDate?.ToString("yyyy-MM-dd"),
+                cae = parsed.Cae,
+                costsIncludeVat = parsed.CostsIncludeVat,
+                netAmount = parsed.NetAmount ?? 0m,
+                exemptAmount = parsed.ExemptAmount ?? 0m,
+                discountAmount = parsed.DiscountAmount ?? 0m,
+                vatAmount = parsed.VatAmount ?? 0m,
+                perceptionsAmount = parsed.PerceptionsAmount ?? 0m,
+                internalTaxesAmount = parsed.InternalTaxesAmount ?? 0m,
+                totalAmount = parsed.TotalAmount ?? 0m,
+                matchedItems,
+                unmatchedItems,
+                warnings = parsed.Warnings
+            });
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Purchases.Create)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> SaveProductMapping([FromBody] SaveSupplierMappingDto dto)
+        {
+            if (dto.SupplierId <= 0 || dto.ProductId <= 0)
+            {
+                return Json(new { success = false, message = "Proveedor y producto son obligatorios." });
+            }
+
+            string? normSku = string.IsNullOrWhiteSpace(dto.SupplierSku) ? null : dto.SupplierSku.Trim().ToUpperInvariant();
+            string? normDesc = string.IsNullOrWhiteSpace(dto.SupplierDescription) ? null : NormalizeText(dto.SupplierDescription);
+            if (normSku == null && normDesc == null)
+            {
+                return Json(new { success = false, message = "Falta código o descripción del proveedor." });
+            }
+
+            var existing = await _context.SupplierProductMappings.FirstOrDefaultAsync(m =>
+                m.SupplierId == dto.SupplierId &&
+                ((normSku != null && m.SupplierSku == normSku) ||
+                 (normSku == null && normDesc != null && m.SupplierDescriptionNormalized == normDesc)));
+
+            decimal factor = dto.UnitsPerPack > 0 ? dto.UnitsPerPack : 1m;
+            if (existing == null)
+            {
+                _context.SupplierProductMappings.Add(new SupplierProductMapping
+                {
+                    SupplierId = dto.SupplierId,
+                    ProductId = dto.ProductId,
+                    SupplierSku = normSku,
+                    SupplierDescriptionNormalized = normDesc,
+                    UnitsPerPack = factor,
+                    LastUsedAt = DateTime.Now
+                });
+            }
+            else
+            {
+                existing.ProductId = dto.ProductId;
+                existing.SupplierSku = normSku ?? existing.SupplierSku;
+                existing.SupplierDescriptionNormalized = normDesc ?? existing.SupplierDescriptionNormalized;
+                existing.UnitsPerPack = factor;
+                existing.LastUsedAt = DateTime.Now;
+            }
+
+            await _context.SaveChangesAsync();
+            return Json(new { success = true });
+        }
+
+        private static string? NormalizeDigitsOnly(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return null;
+            var d = new string(value.Where(char.IsDigit).ToArray());
+            return string.IsNullOrEmpty(d) ? null : d;
+        }
+
+        private static string NormalizeText(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            var decomposed = value.Normalize(System.Text.NormalizationForm.FormD);
+            var sb = new System.Text.StringBuilder(decomposed.Length);
+            foreach (char c in decomposed)
+            {
+                if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)
+                {
+                    sb.Append(char.IsLetterOrDigit(c) ? char.ToUpperInvariant(c) : ' ');
+                }
+            }
+            return System.Text.RegularExpressions.Regex.Replace(sb.ToString(), @"\s+", " ").Trim();
+        }
+
+        private static HashSet<string> Tokenize(string? value)
+        {
+            var norm = NormalizeText(value);
+            return norm.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Where(t => t.Length >= 2)
+                .ToHashSet();
+        }
+    }
+
+    public class SaveSupplierMappingDto
+    {
+        public int SupplierId { get; set; }
+        public int ProductId { get; set; }
+        public string? SupplierSku { get; set; }
+        public string? SupplierDescription { get; set; }
+        public decimal UnitsPerPack { get; set; } = 1m;
     }
 
     public class PurchaseItemUpdateModel
