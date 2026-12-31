@@ -8,6 +8,7 @@
 
 <div class="glass-panel" style="max-width: 800px;">
     <form asp-action="Edit" enctype="multipart/form-data">
+        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom: 1rem; color: #ef4444;"></div>
         <input type="hidden" asp-for="Id" />
         <input type="hidden" asp-for="ImageUrl" />
         

@@ -479,8 +479,12 @@ namespace GestionQ.Web.Controllers.Api
                 }
 
                 var existingCust = await _context.Customers.FirstOrDefaultAsync(c =>
-                    (!string.IsNullOrWhiteSpace(cleanCuit) && (c.Cuit == cleanCuit || c.Dni == cleanCuit))
-                    || (!string.IsNullOrWhiteSpace(cleanDni) && (c.Dni == cleanDni || c.Cuit == cleanDni)));
+                    (!string.IsNullOrWhiteSpace(cleanCuit) &&
+                        ((c.Cuit != null && c.Cuit.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanCuit) ||
+                         (c.Dni != null && c.Dni.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanCuit)))
+                    || (!string.IsNullOrWhiteSpace(cleanDni) &&
+                        ((c.Dni != null && c.Dni.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanDni) ||
+                         (c.Cuit != null && c.Cuit.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanDni))));
 
                 if (existingCust == null)
                 {

@@ -373,8 +373,25 @@ namespace GestionQ.Web.Controllers
         }
 
         [HttpGet]
-        public async Task<IActionResult> LookupCuit(string cuit)
+        public async Task<IActionResult> LookupCuit(string cuit, int? excludeId = null)
         {
+            string cleanCuit = NormalizeTaxId(cuit);
+            if (cleanCuit.Length == 11)
+            {
+                var dup = await FindDuplicateSupplierByTaxIdAsync(cleanCuit, excludeId);
+                if (dup != null)
+                {
+                    string stateText = dup.IsActive ? "" : " (inactivo)";
+                    return Json(new
+                    {
+                        success = false,
+                        alreadyExists = true,
+                        existingId = dup.Id,
+                        message = $"Este CUIT ya está registrado para el proveedor \"{dup.Name}\"{stateText}. No se permiten CUIT duplicados."
+                    });
+                }
+            }
+
             var arcaService = HttpContext.RequestServices.GetRequiredService<IElectronicInvoicingService>();
             var info = await arcaService.LookupCuitAsync(cuit);
             if (!info.Success)
@@ -416,8 +433,21 @@ namespace GestionQ.Web.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(Supplier supplier)
         {
+            string cleanTaxId = NormalizeTaxId(supplier.TaxId);
+            if (!string.IsNullOrEmpty(cleanTaxId))
+            {
+                var dup = await FindDuplicateSupplierByTaxIdAsync(cleanTaxId, null);
+                if (dup != null)
+                {
+                    string stateText = dup.IsActive ? "" : " (dado de baja — podés reactivarlo desde Editar)";
+                    ModelState.AddModelError(nameof(supplier.TaxId),
+                        $"Ya existe un proveedor con el CUIT {supplier.TaxId}: \"{dup.Name}\"{stateText}.");
+                }
+            }
+
             if (ModelState.IsValid)
             {
+                supplier.TaxId = string.IsNullOrEmpty(cleanTaxId) ? null : FormatTaxId(cleanTaxId);
                 supplier.Balance = 0; // Saldo inicial siempre vía ajuste auditado
                 _context.Add(supplier);
                 await _context.SaveChangesAsync();
@@ -432,8 +462,25 @@ namespace GestionQ.Web.Controllers
         [Authorize(Policy = Permissions.Suppliers.Create)]
         public async Task<IActionResult> CreateAjax([FromBody] Supplier supplier)
         {
+            string cleanTaxId = NormalizeTaxId(supplier.TaxId);
+            if (!string.IsNullOrEmpty(cleanTaxId))
+            {
+                var dup = await FindDuplicateSupplierByTaxIdAsync(cleanTaxId, null);
+                if (dup != null)
+                {
+                    return Json(new
+                    {
+                        success = false,
+                        existingId = dup.Id,
+                        existingName = dup.Name,
+                        message = $"Ya existe un proveedor con ese CUIT: \"{dup.Name}\". Seleccionalo del listado."
+                    });
+                }
+            }
+
             if (ModelState.IsValid)
             {
+                supplier.TaxId = string.IsNullOrEmpty(cleanTaxId) ? null : FormatTaxId(cleanTaxId);
                 supplier.IsActive = true;
                 supplier.Balance = 0;
                 _context.Add(supplier);
@@ -467,6 +514,17 @@ namespace GestionQ.Web.Controllers
         {
             if (id != supplier.Id) return NotFound();
 
+            string cleanTaxId = NormalizeTaxId(supplier.TaxId);
+            if (!string.IsNullOrEmpty(cleanTaxId))
+            {
+                var dup = await FindDuplicateSupplierByTaxIdAsync(cleanTaxId, id);
+                if (dup != null)
+                {
+                    ModelState.AddModelError(nameof(supplier.TaxId),
+                        $"Ya existe otro proveedor con el CUIT {supplier.TaxId}: \"{dup.Name}\".");
+                }
+            }
+
             if (ModelState.IsValid)
             {
                 var existing = await _context.Suppliers.FindAsync(id);
@@ -474,7 +532,7 @@ namespace GestionQ.Web.Controllers
 
                 // Actualizar SOLO campos editables — NUNCA sobrescribir Balance
                 existing.Name = supplier.Name;
-                existing.TaxId = supplier.TaxId;
+                existing.TaxId = string.IsNullOrEmpty(cleanTaxId) ? null : FormatTaxId(cleanTaxId);
                 existing.ContactPerson = supplier.ContactPerson;
                 existing.City = supplier.City;
                 existing.Address = supplier.Address;
@@ -511,6 +569,25 @@ namespace GestionQ.Web.Controllers
                 TempData["Success"] = $"Proveedor \"{supplier.Name}\" dado de baja.";
             }
             return RedirectToAction(nameof(Index));
+        }
+
+        private static string NormalizeTaxId(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            return new string(value.Where(char.IsDigit).ToArray());
+        }
+
+        private static string FormatTaxId(string digits) =>
+            digits.Length == 11 ? $"{digits[..2]}-{digits.Substring(2, 8)}-{digits[10]}" : digits;
+
+        private async Task<Supplier?> FindDuplicateSupplierByTaxIdAsync(string cleanTaxId, int? excludeId)
+        {
+            if (string.IsNullOrEmpty(cleanTaxId)) return null;
+            return await _context.Suppliers
+                .AsNoTracking()
+                .Where(s => (!excludeId.HasValue || s.Id != excludeId.Value) && s.TaxId != null && s.TaxId != "")
+                .Where(s => s.TaxId!.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanTaxId)
+                .FirstOrDefaultAsync();
         }
     }
 }

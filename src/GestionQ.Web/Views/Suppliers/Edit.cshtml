@@ -138,7 +138,7 @@
             btn.disabled = true;
             btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
             try {
-                const res = await fetch('/Suppliers/LookupCuit?cuit=' + encodeURIComponent(cuit));
+                const res = await fetch('/Suppliers/LookupCuit?cuit=' + encodeURIComponent(cuit) + '&excludeId=@Model.Id');
                 const data = await res.json();
                 if (data.success) {
                     if (data.name) document.getElementById('Name').value = data.name;

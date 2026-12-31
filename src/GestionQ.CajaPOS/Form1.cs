@@ -2018,9 +2018,23 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 				{
 					cust = await db.Customers.FirstOrDefaultAsync(c => c.Id == existingToEdit.Id);
 				}
-				if (cust == null && !string.IsNullOrEmpty(rawDoc))
+				if (!string.IsNullOrEmpty(rawDoc))
 				{
-					cust = await db.Customers.FirstOrDefaultAsync(c => c.Cuit == rawDoc || c.Dni == rawDoc);
+					int? editId = cust?.Id;
+					var docMatch = await db.Customers.FirstOrDefaultAsync(c =>
+						(!editId.HasValue || c.Id != editId.Value) &&
+						((c.Cuit != null && c.Cuit.Replace("-", "").Replace(" ", "").Replace(".", "") == rawDoc) ||
+						 (c.Dni != null && c.Dni.Replace("-", "").Replace(" ", "").Replace(".", "") == rawDoc)));
+
+					if (docMatch != null && editId.HasValue)
+					{
+						MessageBox.Show($"Ya existe otro cliente con ese documento/CUIT: {docMatch.Name}.", "CUIT / DNI duplicado", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+						return;
+					}
+					if (cust == null && docMatch != null)
+					{
+						cust = docMatch;
+					}
 				}
 
 				if (cust == null)

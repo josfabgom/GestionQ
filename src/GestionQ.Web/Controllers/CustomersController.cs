@@ -4,7 +4,6 @@ using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
-
 using GestionQ.Domain.Constants;
 
 namespace GestionQ.Web.Controllers
@@ -58,9 +57,26 @@ namespace GestionQ.Web.Controllers
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name");
             return View(new CustomerViewModel());
         }
+
         [HttpGet]
-        public async Task<IActionResult> LookupCuit(string cuit)
+        public async Task<IActionResult> LookupCuit(string cuit, int? excludeId = null)
         {
+            string cleanCuit = NormalizeDoc(cuit);
+            if (cleanCuit.Length == 11)
+            {
+                var dup = await FindDuplicateCustomerByCuitAsync(cleanCuit, excludeId);
+                if (dup != null)
+                {
+                    return Json(new
+                    {
+                        success = false,
+                        alreadyExists = true,
+                        existingId = dup.Id,
+                        message = $"Este CUIT ya está registrado para el cliente \"{dup.Name}\" (#{dup.InternalCode}). No se permiten CUIT duplicados."
+                    });
+                }
+            }
+
             var arcaService = HttpContext.RequestServices.GetRequiredService<GestionQ.Infrastructure.Services.IElectronicInvoicingService>();
             var info = await arcaService.LookupCuitAsync(cuit);
             if (!info.Success)
@@ -70,7 +86,7 @@ namespace GestionQ.Web.Controllers
 
             int? matchedTaxConditionId = null;
             var taxConditions = await _context.TaxConditions.Where(t => t.IsActive).ToListAsync();
-            var targetLower = info.TaxCondition.ToLowerInvariant();
+            var targetLower = (info.TaxCondition ?? "").ToLowerInvariant();
             var matched = taxConditions.FirstOrDefault(t =>
                 (targetLower.Contains("inscripto") && t.Name.ToLower().Contains("inscripto")) ||
                 (targetLower.Contains("monotribut") && t.Name.ToLower().Contains("monotribut")) ||
@@ -89,11 +105,35 @@ namespace GestionQ.Web.Controllers
                 taxConditionId = matchedTaxConditionId
             });
         }
+
         [HttpPost]
         [Authorize(Policy = Permissions.Customers.Create)]
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(CustomerViewModel model)
         {
+            string cleanCuit = NormalizeDoc(model.Cuit);
+            string cleanDni = NormalizeDoc(model.Dni);
+
+            if (!string.IsNullOrEmpty(cleanCuit))
+            {
+                var dupCuit = await FindDuplicateCustomerByCuitAsync(cleanCuit, null);
+                if (dupCuit != null)
+                {
+                    ModelState.AddModelError(nameof(model.Cuit),
+                        $"Ya existe un cliente con el CUIT {model.Cuit}: \"{dupCuit.Name}\" (#{dupCuit.InternalCode}).");
+                }
+            }
+
+            if (!string.IsNullOrEmpty(cleanDni))
+            {
+                var dupDni = await FindDuplicateCustomerByDniAsync(cleanDni, null);
+                if (dupDni != null)
+                {
+                    ModelState.AddModelError(nameof(model.Dni),
+                        $"Ya existe un cliente con el DNI {model.Dni}: \"{dupDni.Name}\" (#{dupDni.InternalCode}).");
+                }
+            }
+
             if (ModelState.IsValid)
             {
                 // Generate autoincremental internal code
@@ -113,8 +153,8 @@ namespace GestionQ.Web.Controllers
                     Name = model.Name,
                     Email = model.Email,
                     Phone = model.Phone,
-                    Dni = model.Dni,
-                    Cuit = model.Cuit,
+                    Dni = string.IsNullOrEmpty(cleanDni) ? null : cleanDni,
+                    Cuit = string.IsNullOrEmpty(cleanCuit) ? null : cleanCuit,
                     TaxConditionId = model.TaxConditionId,
                     Address = model.Address,
                     Locality = model.Locality,
@@ -130,12 +170,14 @@ namespace GestionQ.Web.Controllers
 
                 _context.Add(customer);
                 await _context.SaveChangesAsync();
+                TempData["Success"] = $"Cliente \"{customer.Name}\" creado correctamente.";
                 return RedirectToAction(nameof(Index));
             }
+            ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
             return View(model);
         }
-        [Authorize(Policy = Permissions.Customers.Edit)]
 
+        [Authorize(Policy = Permissions.Customers.Edit)]
         public async Task<IActionResult> Edit(int? id)
         {
             if (id == null) return NotFound();
@@ -159,7 +201,7 @@ namespace GestionQ.Web.Controllers
                 Balance = customer.Balance
             };
 
-            ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name");
+            ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
             return View(model);
         }
 
@@ -169,6 +211,29 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Edit(int id, CustomerViewModel model)
         {
             if (id != model.Id) return NotFound();
+
+            string cleanCuit = NormalizeDoc(model.Cuit);
+            string cleanDni = NormalizeDoc(model.Dni);
+
+            if (!string.IsNullOrEmpty(cleanCuit))
+            {
+                var dupCuit = await FindDuplicateCustomerByCuitAsync(cleanCuit, id);
+                if (dupCuit != null)
+                {
+                    ModelState.AddModelError(nameof(model.Cuit),
+                        $"Ya existe otro cliente con el CUIT {model.Cuit}: \"{dupCuit.Name}\" (#{dupCuit.InternalCode}).");
+                }
+            }
+
+            if (!string.IsNullOrEmpty(cleanDni))
+            {
+                var dupDni = await FindDuplicateCustomerByDniAsync(cleanDni, id);
+                if (dupDni != null)
+                {
+                    ModelState.AddModelError(nameof(model.Dni),
+                        $"Ya existe otro cliente con el DNI {model.Dni}: \"{dupDni.Name}\" (#{dupDni.InternalCode}).");
+                }
+            }
 
             if (ModelState.IsValid)
             {
@@ -180,8 +245,8 @@ namespace GestionQ.Web.Controllers
                     customer.Name = model.Name;
                     customer.Email = model.Email;
                     customer.Phone = model.Phone;
-                    customer.Dni = model.Dni;
-                    customer.Cuit = model.Cuit;
+                    customer.Dni = string.IsNullOrEmpty(cleanDni) ? null : cleanDni;
+                    customer.Cuit = string.IsNullOrEmpty(cleanCuit) ? null : cleanCuit;
                     customer.TaxConditionId = model.TaxConditionId;
                     customer.Address = model.Address;
                     customer.Locality = model.Locality;
@@ -202,6 +267,7 @@ namespace GestionQ.Web.Controllers
 
                     _context.Update(customer);
                     await _context.SaveChangesAsync();
+                    TempData["Success"] = $"Cliente \"{customer.Name}\" actualizado correctamente.";
                 }
                 catch (DbUpdateConcurrencyException)
                 {
@@ -210,7 +276,7 @@ namespace GestionQ.Web.Controllers
                 }
                 return RedirectToAction(nameof(Index));
             }
-            ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name");
+            ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
             return View(model);
         }
 
@@ -218,6 +284,7 @@ namespace GestionQ.Web.Controllers
         {
             string uniqueFileName = Guid.NewGuid().ToString() + "_" + imageFile.FileName;
             string uploadsFolder = Path.Combine(_hostEnvironment.WebRootPath, "images", "customers");
+            if (!Directory.Exists(uploadsFolder)) Directory.CreateDirectory(uploadsFolder);
             string filePath = Path.Combine(uploadsFolder, uniqueFileName);
             using (var fileStream = new FileStream(filePath, FileMode.Create))
             {
@@ -225,6 +292,7 @@ namespace GestionQ.Web.Controllers
             }
             return "/images/customers/" + uniqueFileName;
         }
+
         [HttpPost]
         [Authorize(Policy = Permissions.Customers.Delete)]
         public async Task<IActionResult> Delete(int id)
@@ -246,6 +314,32 @@ namespace GestionQ.Web.Controllers
         private bool CustomerExists(int id)
         {
             return _context.Customers.Any(e => e.Id == id);
+        }
+
+        private static string NormalizeDoc(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value)) return string.Empty;
+            return new string(value.Where(char.IsDigit).ToArray());
+        }
+
+        private async Task<Customer?> FindDuplicateCustomerByCuitAsync(string cleanCuit, int? excludeId)
+        {
+            if (string.IsNullOrEmpty(cleanCuit)) return null;
+            return await _context.Customers
+                .AsNoTracking()
+                .Where(c => (!excludeId.HasValue || c.Id != excludeId.Value) && c.Cuit != null && c.Cuit != "")
+                .Where(c => c.Cuit!.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanCuit)
+                .FirstOrDefaultAsync();
+        }
+
+        private async Task<Customer?> FindDuplicateCustomerByDniAsync(string cleanDni, int? excludeId)
+        {
+            if (string.IsNullOrEmpty(cleanDni)) return null;
+            return await _context.Customers
+                .AsNoTracking()
+                .Where(c => (!excludeId.HasValue || c.Id != excludeId.Value) && c.Dni != null && c.Dni != "")
+                .Where(c => c.Dni!.Replace("-", "").Replace(" ", "").Replace(".", "") == cleanDni)
+                .FirstOrDefaultAsync();
         }
     }
 }
