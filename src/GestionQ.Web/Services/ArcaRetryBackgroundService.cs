@@ -77,7 +77,8 @@ namespace GestionQ.Web.Services
                     && !s.IsCancelled
                     && s.Date >= cutoffDate
                     && (s.ElectronicInvoice == null
-                        || (s.ElectronicInvoice.Status != "Approved" && s.ElectronicInvoice.Status != "Aprobado")))
+                        || s.ElectronicInvoice.Status == "Pending"
+                        || s.ElectronicInvoice.Status == "PendingRetry"))
                 .OrderBy(s => s.Date)
                 .Select(s => s.Id)
                 .Take(10)

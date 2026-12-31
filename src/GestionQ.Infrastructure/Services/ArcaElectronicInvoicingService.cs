@@ -806,6 +806,36 @@ namespace GestionQ.Infrastructure.Services
             string exStr = exemptAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
             string totalStr = totalAmount.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
 
+            string cleanDocNumber = new string((req.DocNumber ?? string.Empty).Where(char.IsDigit).ToArray());
+            if (string.IsNullOrEmpty(cleanDocNumber)) cleanDocNumber = "0";
+
+            string cleanEmitterCuit = new string((cuit ?? string.Empty).Where(char.IsDigit).ToArray());
+            string cbtesAsocXml = "";
+            if (req.AssociatedVouchers != null && req.AssociatedVouchers.Any(a => a.TypeCode > 0 && a.Number > 0))
+            {
+                var sbAsoc = new StringBuilder();
+                sbAsoc.AppendLine("\n              <CbtesAsoc>");
+                foreach (var asoc in req.AssociatedVouchers.Where(a => a.TypeCode > 0 && a.Number > 0))
+                {
+                    string asocCuit = new string((!string.IsNullOrWhiteSpace(asoc.Cuit) ? asoc.Cuit : cleanEmitterCuit).Where(char.IsDigit).ToArray());
+                    sbAsoc.AppendLine("                <CbteAsoc>");
+                    sbAsoc.AppendLine($"                  <Tipo>{asoc.TypeCode}</Tipo>");
+                    sbAsoc.AppendLine($"                  <PtoVta>{asoc.PointOfSaleNumber}</PtoVta>");
+                    sbAsoc.AppendLine($"                  <Nro>{asoc.Number}</Nro>");
+                    if (!string.IsNullOrWhiteSpace(asocCuit))
+                    {
+                        sbAsoc.AppendLine($"                  <Cuit>{asocCuit}</Cuit>");
+                    }
+                    if (!string.IsNullOrWhiteSpace(asoc.Date))
+                    {
+                        sbAsoc.AppendLine($"                  <CbteFch>{asoc.Date}</CbteFch>");
+                    }
+                    sbAsoc.AppendLine("                </CbteAsoc>");
+                }
+                sbAsoc.Append("              </CbtesAsoc>");
+                cbtesAsocXml = sbAsoc.ToString();
+            }
+
             return $@"<?xml version=""1.0"" encoding=""utf-8""?>
 <soap:Envelope xmlns:xsi=""http://www.w3.org/2001/XMLSchema-instance"" xmlns:xsd=""http://www.w3.org/2001/XMLSchema"" xmlns:soap=""http://schemas.xmlsoap.org/soap/envelope/"">
   <soap:Body>
@@ -813,7 +843,7 @@ namespace GestionQ.Infrastructure.Services
       <Auth>
         <Token>{token}</Token>
         <Sign>{sign}</Sign>
-        <Cuit>{cuit}</Cuit>
+        <Cuit>{cleanEmitterCuit}</Cuit>
       </Auth>
       <FeCAEReq>
         <FeCabReq>
@@ -825,7 +855,7 @@ namespace GestionQ.Infrastructure.Services
           <FECAEDetRequest>
             <Concepto>{req.ConceptCode}</Concepto>
             <DocTipo>{req.DocTypeCode}</DocTipo>
-            <DocNro>{(string.IsNullOrEmpty(req.DocNumber) ? "0" : req.DocNumber)}</DocNro>
+            <DocNro>{cleanDocNumber}</DocNro>
             <CbteDesde>{voucherNumber}</CbteDesde>
             <CbteHasta>{voucherNumber}</CbteHasta>
             <CbteFch>{fechaCbte}</CbteFch>
@@ -839,6 +869,7 @@ namespace GestionQ.Infrastructure.Services
             <MonCotiz>1.000</MonCotiz>
             {(req.CanMisMonExt ? "<CanMisMonExt>S</CanMisMonExt>" : "")}
             <CondicionIVAReceptorId>{req.CondicionIVAReceptorId}</CondicionIVAReceptorId>
+            {cbtesAsocXml}
             {ivaXml}
           </FECAEDetRequest>
         </FeDetReq>

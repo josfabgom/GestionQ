@@ -65,8 +65,12 @@ namespace GestionQ.Publisher
             var grpUpdate = new GroupBox { Text = "Datos de la Actualización", Bounds = new Rectangle(20, y, 540, 280) };
             panel.Controls.Add(grpUpdate);
 
-            grpUpdate.Controls.Add(new Label { Text = "Versión a publicar (Ej: 1.0.6):", Bounds = new Rectangle(15, 25, 200, 20) });
-            txtVersion = new TextBox { Bounds = new Rectangle(15, 45, 150, 20) };
+            grpUpdate.Controls.Add(new Label { Text = "Versión a publicar (Ej: 1.2.26365.610):", Bounds = new Rectangle(15, 25, 240, 20) });
+            txtVersion = new TextBox
+            {
+                Bounds = new Rectangle(15, 45, 180, 20),
+                Text = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? ""
+            };
             grpUpdate.Controls.Add(txtVersion);
 
             grpUpdate.Controls.Add(new Label { Text = "Archivo ZIP con los ejecutables:", Bounds = new Rectangle(15, 75, 200, 20) });

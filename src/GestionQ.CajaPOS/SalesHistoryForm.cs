@@ -3,6 +3,7 @@ using System.Drawing;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,20 +13,31 @@ namespace GestionQ.CajaPOS
     {
         private DataGridView gridSales;
         private Button btnReprintSale;
+        private Button btnRetryArca;
         private Button btnCancelSale;
         private Button btnClose;
         private Label lblTotalVentas;
         private int _cashRegisterId;
         private int _posNumber;
         private DateTime _openingDate;
-        private Func<int, System.Threading.Tasks.Task>? _onReprintSale;
+        private Func<int, Task>? _onReprintSale;
+        private Func<int, Task>? _onRetryArca;
+        private Func<int, Task>? _onCancelSale;
 
-        public SalesHistoryForm(int cashRegisterId, int posNumber, DateTime openingDate, Func<int, System.Threading.Tasks.Task>? onReprintSale = null)
+        public SalesHistoryForm(
+            int cashRegisterId,
+            int posNumber,
+            DateTime openingDate,
+            Func<int, Task>? onReprintSale = null,
+            Func<int, Task>? onRetryArca = null,
+            Func<int, Task>? onCancelSale = null)
         {
             _cashRegisterId = cashRegisterId;
             _posNumber = posNumber;
             _openingDate = openingDate;
             _onReprintSale = onReprintSale;
+            _onRetryArca = onRetryArca;
+            _onCancelSale = onCancelSale;
             InitializeUI();
             LoadSales();
         }
@@ -33,7 +45,7 @@ namespace GestionQ.CajaPOS
         private void InitializeUI()
         {
             this.Text = "Historial de Ventas (Turno Actual)";
-            this.Size = new Size(920, 500);
+            this.Size = new Size(1000, 520);
             this.StartPosition = FormStartPosition.CenterParent;
             this.FormBorderStyle = FormBorderStyle.FixedDialog;
             this.MaximizeBox = false;
@@ -42,7 +54,7 @@ namespace GestionQ.CajaPOS
             gridSales = new DataGridView
             {
                 Location = new Point(10, 10),
-                Size = new Size(880, 390),
+                Size = new Size(962, 405),
                 AllowUserToAddRows = false,
                 ReadOnly = true,
                 SelectionMode = DataGridViewSelectionMode.FullRowSelect,
@@ -51,7 +63,7 @@ namespace GestionQ.CajaPOS
                 RowHeadersVisible = false,
                 AllowUserToResizeRows = false
             };
-            
+
             gridSales.Columns.Add("Id", "ID Local");
             gridSales.Columns.Add("Type", "Tipo");
             gridSales.Columns.Add("Ticket", "Comprobante");
@@ -60,21 +72,22 @@ namespace GestionQ.CajaPOS
             gridSales.Columns.Add("Status", "Estado");
 
             gridSales.Columns["Id"].Visible = false;
-            gridSales.Columns["Type"].Width = 155;
-            gridSales.Columns["Ticket"].Width = 155;
-            gridSales.Columns["Date"].Width = 145;
+            gridSales.Columns["Type"].Width = 170;
+            gridSales.Columns["Ticket"].Width = 160;
+            gridSales.Columns["Date"].Width = 140;
             gridSales.Columns["Total"].Width = 110;
             gridSales.Columns["Status"].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
             btnCancelSale = new Button
             {
-                Text = "Anular Venta",
-                Location = new Point(10, 410),
-                Size = new Size(140, 40),
+                Text = "Anular / Emitir NC",
+                Location = new Point(10, 425),
+                Size = new Size(155, 40),
                 BackColor = Color.FromArgb(239, 68, 68),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
             };
             btnCancelSale.FlatAppearance.BorderSize = 0;
             btnCancelSale.Click += BtnCancelSale_Click;
@@ -82,12 +95,13 @@ namespace GestionQ.CajaPOS
             btnReprintSale = new Button
             {
                 Text = "Reimprimir Ticket / ARCA",
-                Location = new Point(160, 410),
-                Size = new Size(230, 40),
+                Location = new Point(175, 425),
+                Size = new Size(205, 40),
                 BackColor = Color.FromArgb(16, 185, 129),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold)
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
             };
             btnReprintSale.FlatAppearance.BorderSize = 0;
             btnReprintSale.Click += async (s, e) =>
@@ -95,44 +109,68 @@ namespace GestionQ.CajaPOS
                 if (gridSales.SelectedRows.Count == 0 || _onReprintSale == null) return;
                 int saleId = (int)gridSales.SelectedRows[0].Cells["Id"].Value;
                 btnReprintSale.Enabled = false;
-                try { await _onReprintSale(saleId); }
+                try { await _onReprintSale(saleId); LoadSales(); }
                 finally { btnReprintSale.Enabled = true; }
             };
 
-            btnClose = new Button
+            btnRetryArca = new Button
             {
-                Text = "Cerrar",
-                Location = new Point(790, 410),
-                Size = new Size(100, 40),
-                BackColor = Color.Gray,
+                Text = "⚡ Facturar / Reintentar ARCA",
+                Location = new Point(390, 425),
+                Size = new Size(220, 40),
+                BackColor = Color.FromArgb(37, 99, 235),
                 ForeColor = Color.White,
                 FlatStyle = FlatStyle.Flat,
-                Font = new Font("Segoe UI", 10, FontStyle.Bold)
+                Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+                Cursor = Cursors.Hand
             };
-            btnClose.FlatAppearance.BorderSize = 0;
-            btnClose.Click += (s, e) => this.Close();
+            btnRetryArca.FlatAppearance.BorderSize = 0;
+            btnRetryArca.Click += async (s, e) =>
+            {
+                if (gridSales.SelectedRows.Count == 0 || _onRetryArca == null) return;
+                int saleId = (int)gridSales.SelectedRows[0].Cells["Id"].Value;
+                btnRetryArca.Enabled = false;
+                try { await _onRetryArca(saleId); LoadSales(); }
+                finally { btnRetryArca.Enabled = true; }
+            };
 
             lblTotalVentas = new Label
             {
-                Text = "TOTAL VENTAS: $0.00",
-                Location = new Point(415, 420),
+                Text = "TOTAL: $0.00",
+                Location = new Point(625, 434),
                 AutoSize = true,
                 Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
                 ForeColor = Color.FromArgb(0, 123, 255)
             };
 
+            btnClose = new Button
+            {
+                Text = "Cerrar",
+                Location = new Point(872, 425),
+                Size = new Size(100, 40),
+                BackColor = Color.Gray,
+                ForeColor = Color.White,
+                FlatStyle = FlatStyle.Flat,
+                Font = new Font("Segoe UI", 10, FontStyle.Bold),
+                Cursor = Cursors.Hand
+            };
+            btnClose.FlatAppearance.BorderSize = 0;
+            btnClose.Click += (s, e) => this.Close();
+
             this.Controls.Add(gridSales);
             this.Controls.Add(btnCancelSale);
             this.Controls.Add(btnReprintSale);
-            this.Controls.Add(btnClose);
+            this.Controls.Add(btnRetryArca);
             this.Controls.Add(lblTotalVentas);
+            this.Controls.Add(btnClose);
         }
 
-        private static (string InvoiceType, string VoucherNumber, string CAE)? TryReadFiscalCache(Guid saleGlobalId)
+        private static (string InvoiceType, string VoucherNumber, string CAE)? TryReadFiscalCache(Guid saleGlobalId, bool creditNote = false)
         {
             try
             {
-                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FiscalTickets", $"{saleGlobalId}.json");
+                string fileName = creditNote ? $"{saleGlobalId}_nc.json" : $"{saleGlobalId}.json";
+                string path = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FiscalTickets", fileName);
                 if (!File.Exists(path)) return null;
                 using var doc = JsonDocument.Parse(File.ReadAllText(path));
                 var root = doc.RootElement;
@@ -152,7 +190,7 @@ namespace GestionQ.CajaPOS
             gridSales.Rows.Clear();
             using var db = new LocalDbContext();
             var sales = db.Sales.Where(s => s.CashRegisterId == _cashRegisterId && s.Date >= _openingDate).OrderByDescending(s => s.Id).ToList();
-            
+
             decimal sumTotal = 0;
             foreach (var sale in sales)
             {
@@ -161,30 +199,38 @@ namespace GestionQ.CajaPOS
                 bool isArcaAuthorized = false;
                 bool isArcaPending = false;
 
-                if (sale.RequestElectronicInvoice)
+                var fiscal = TryReadFiscalCache(sale.GlobalId);
+                if (fiscal.HasValue && !string.IsNullOrWhiteSpace(fiscal.Value.VoucherNumber))
                 {
-                    var fiscal = TryReadFiscalCache(sale.GlobalId);
-                    if (fiscal.HasValue && !string.IsNullOrWhiteSpace(fiscal.Value.VoucherNumber))
-                    {
-                        isArcaAuthorized = true;
-                        ticketNo = fiscal.Value.VoucherNumber;
-                        tipoLabel = string.IsNullOrWhiteSpace(fiscal.Value.InvoiceType)
-                            ? "ARCA (Fiscal)"
-                            : $"ARCA - {fiscal.Value.InvoiceType}";
-                    }
-                    else
-                    {
-                        isArcaPending = true;
-                        tipoLabel = "ARCA (Pendiente)";
-                    }
+                    isArcaAuthorized = true;
+                    ticketNo = fiscal.Value.VoucherNumber;
+                    tipoLabel = string.IsNullOrWhiteSpace(fiscal.Value.InvoiceType)
+                        ? "ARCA (Fiscal)"
+                        : $"ARCA - {fiscal.Value.InvoiceType}";
+                }
+                else if (sale.RequestElectronicInvoice)
+                {
+                    isArcaPending = true;
+                    tipoLabel = "ARCA (Pendiente)";
                 }
                 else
                 {
                     tipoLabel = "Ticket Interno";
                 }
 
-                string status = sale.IsCancelled ? $"Anulada el {sale.CancellationDate:dd/MM/yyyy HH:mm}" : "Completada";
-                
+                string status;
+                if (sale.IsCancelled)
+                {
+                    var nc = TryReadFiscalCache(sale.GlobalId, creditNote: true);
+                    status = (nc.HasValue && !string.IsNullOrWhiteSpace(nc.Value.VoucherNumber))
+                        ? $"Anulada · NC {nc.Value.VoucherNumber}"
+                        : $"Anulada el {sale.CancellationDate:dd/MM/yyyy HH:mm}";
+                }
+                else
+                {
+                    status = isArcaAuthorized ? "Autorizada ARCA" : (isArcaPending ? "Sin CAE (Reintentar)" : "Completada");
+                }
+
                 int rowIndex = gridSales.Rows.Add(sale.Id, tipoLabel, ticketNo, sale.Date.ToString("dd/MM/yyyy HH:mm"), sale.TotalAmount.ToString("C2"), status);
                 if (sale.IsCancelled)
                 {
@@ -215,12 +261,26 @@ namespace GestionQ.CajaPOS
             lblTotalVentas.Text = $"TOTAL: {sumTotal:C2}";
         }
 
-        private void BtnCancelSale_Click(object sender, EventArgs e)
+        private async void BtnCancelSale_Click(object? sender, EventArgs e)
         {
             if (gridSales.SelectedRows.Count == 0) return;
-            
+
             int saleId = (int)gridSales.SelectedRows[0].Cells["Id"].Value;
-            
+            if (_onCancelSale != null)
+            {
+                btnCancelSale.Enabled = false;
+                try
+                {
+                    await _onCancelSale(saleId);
+                    LoadSales();
+                }
+                finally
+                {
+                    btnCancelSale.Enabled = true;
+                }
+                return;
+            }
+
             using var db = new LocalDbContext();
             var sale = db.Sales.FirstOrDefault(s => s.Id == saleId);
             if (sale == null || sale.IsCancelled)

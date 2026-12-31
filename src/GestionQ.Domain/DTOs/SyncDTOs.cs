@@ -19,11 +19,19 @@ namespace GestionQ.Domain.DTOs
         public CompanyInfoSyncDto? CompanyInfo { get; set; }
         public List<PromotionSyncDto> ActivePromotions { get; set; } = new();
         public List<PosUserSyncDto> Users { get; set; } = new();
+        public List<TaxConditionSyncDto> TaxConditions { get; set; } = new();
         public int PosNumber { get; set; } = 1;
         public string? PosName { get; set; }
+        public int PrintCopies { get; set; } = 1;
         public int? BranchId { get; set; }
         public string? BranchCode { get; set; }
         public string? BranchName { get; set; }
+    }
+
+    public class TaxConditionSyncDto
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = string.Empty;
     }
 
     public class PosUserSyncDto
@@ -80,6 +88,10 @@ namespace GestionQ.Domain.DTOs
         public string? Phone { get; set; }
         public string? Dni { get; set; }
         public string? Cuit { get; set; }
+        public int? TaxConditionId { get; set; }
+        public string? TaxConditionName { get; set; }
+        public string? Address { get; set; }
+        public string? Locality { get; set; }
         public bool IsActive { get; set; }
     }
 

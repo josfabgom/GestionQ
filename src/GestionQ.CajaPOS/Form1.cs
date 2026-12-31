@@ -126,6 +126,9 @@ public class Form1 : Form
 
 	private List<PromotionSyncDto> _activePromotions = new List<PromotionSyncDto>();
 	private List<ProductPresentation> _activePresentations = new List<ProductPresentation>();
+	private List<TaxConditionSyncDto> _taxConditions = new List<TaxConditionSyncDto>();
+	private string _companyTaxCondition = "";
+	private int _printCopies = 1;
 
 	private SyncWorker _syncWorker;
 
@@ -153,19 +156,88 @@ public class Form1 : Form
 
 	private Label lblTitle = new Label();
 
+	private string GetTaxConditionName(int? taxConditionId)
+	{
+		if (!taxConditionId.HasValue || taxConditionId.Value <= 0) return "Consumidor Final";
+		var found = _taxConditions.FirstOrDefault(t => t.Id == taxConditionId.Value);
+		return found != null && !string.IsNullOrWhiteSpace(found.Name) ? found.Name : "Consumidor Final";
+	}
+
+	private (string Label, int TypeCode, string TaxCondName, Color AccentColor) ResolveExpectedInvoicePreview(Customer? customer, bool isElectronic)
+	{
+		if (!isElectronic)
+		{
+			return ("TICKET INTERNO", 0, "", Color.DarkGray);
+		}
+
+		string taxCondName = GetTaxConditionName(customer?.TaxConditionId);
+		string tcLower = taxCondName.ToLower();
+		string compLower = (_companyTaxCondition ?? "").ToLower();
+		bool isCompanyMono = compLower.Contains("monotributo") || compLower.Contains("monotributista");
+
+		if (isCompanyMono)
+		{
+			return ($"FACTURA C · {taxCondName}", 11, taxCondName, Color.DeepSkyBlue);
+		}
+
+		if (tcLower.Contains("inscripto"))
+		{
+			return ("FACTURA A · Resp. Inscripto", 1, taxCondName, Color.FromArgb(250, 204, 21));
+		}
+		if (tcLower.Contains("monotributo") || tcLower.Contains("monotributista"))
+		{
+			return ("FACTURA A · Monotributista", 1, taxCondName, Color.FromArgb(250, 204, 21));
+		}
+		if (tcLower.Contains("exento"))
+		{
+			return ("FACTURA B · Exento", 6, taxCondName, Color.DeepSkyBlue);
+		}
+
+		return ("FACTURA B · Cons. Final", 6, "Consumidor Final", Color.DeepSkyBlue);
+	}
+
+	private void UpdatePendingArcaBadge()
+	{
+		try
+		{
+			if (_cashRegisterId <= 0) return;
+			using var db = new LocalDbContext();
+			var pendingArcaSales = db.Sales
+				.Where(s => s.CashRegisterId == _cashRegisterId && !s.IsCancelled && s.RequestElectronicInvoice)
+				.Select(s => s.GlobalId)
+				.ToList();
+
+			int pendingCount = 0;
+			foreach (var gid in pendingArcaSales)
+			{
+				var cached = LoadLocalFiscalTicketInfo(gid);
+				if (cached == null || string.IsNullOrWhiteSpace(cached.CAE))
+				{
+					pendingCount++;
+				}
+			}
+
+			if (pendingCount > 0)
+			{
+				btnSalesHistory.Text = $"\ud83d\udcdc Historial ({pendingCount} ARCA pend.)";
+				btnSalesHistory.ForeColor = Color.FromArgb(251, 191, 36);
+			}
+			else
+			{
+				btnSalesHistory.Text = "\ud83d\udcdc Historial / Anular";
+				btnSalesHistory.ForeColor = Color.FromArgb(16, 185, 129);
+			}
+		}
+		catch { }
+	}
+
 	private void ApplyInvoiceTypeUI(bool isElectronic)
 	{
 		_requestElectronicInvoice = isElectronic;
-		if (_requestElectronicInvoice)
-		{
-			lblTitle.ForeColor = Color.DeepSkyBlue;
-			lblTitle.Text = "Punto de Venta (Caja) - [FACTURA ARCA]";
-		}
-		else
-		{
-			lblTitle.ForeColor = Color.DarkGray;
-			lblTitle.Text = "Punto de Venta (Caja) - [TICKET INTERNO]";
-		}
+		var selectedCustomer = cmbCustomer.SelectedItem as Customer;
+		var preview = ResolveExpectedInvoicePreview(selectedCustomer, _requestElectronicInvoice);
+		lblTitle.ForeColor = preview.AccentColor;
+		lblTitle.Text = $"Punto de Venta (Caja) - [{preview.Label}]";
 	}
 
 	private void ToggleInvoiceType()
@@ -332,6 +404,39 @@ public class Form1 : Form
 		}
 		try { db.Database.ExecuteSqlRaw("ALTER TABLE SaleItems ADD COLUMN PresentationId INTEGER NULL;"); } catch { }
 try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN ProfitMargin REAL NULL;"); } catch { }
+		try { db.Database.ExecuteSqlRaw("ALTER TABLE Customers ADD COLUMN TaxConditionId INTEGER NULL;"); } catch { }
+		try { db.Database.ExecuteSqlRaw("ALTER TABLE Customers ADD COLUMN Address TEXT NULL;"); } catch { }
+		try { db.Database.ExecuteSqlRaw("ALTER TABLE Customers ADD COLUMN Locality TEXT NULL;"); } catch { }
+
+		var compTaxSetting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "CompanyTaxCondition");
+		_companyTaxCondition = compTaxSetting?.Value ?? "";
+
+		var copiesSetting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "PosPrintCopies");
+		_printCopies = (copiesSetting != null && int.TryParse(copiesSetting.Value, out int parsedCopies) && parsedCopies > 0) ? parsedCopies : 1;
+
+		var taxCondSetting = await db.SystemSettings.FirstOrDefaultAsync(s => s.Key == "TaxConditions");
+		if (taxCondSetting != null && !string.IsNullOrWhiteSpace(taxCondSetting.Value))
+		{
+			try
+			{
+				_taxConditions = JsonSerializer.Deserialize<List<TaxConditionSyncDto>>(taxCondSetting.Value) ?? new List<TaxConditionSyncDto>();
+			}
+			catch
+			{
+				_taxConditions = new List<TaxConditionSyncDto>();
+			}
+		}
+		if (!_taxConditions.Any())
+		{
+			_taxConditions = new List<TaxConditionSyncDto>
+			{
+				new TaxConditionSyncDto { Id = 1, Name = "Consumidor Final" },
+				new TaxConditionSyncDto { Id = 2, Name = "Responsable Inscripto" },
+				new TaxConditionSyncDto { Id = 3, Name = "Monotributista" },
+				new TaxConditionSyncDto { Id = 4, Name = "Exento" }
+			};
+		}
+
 		List<Customer> list = await db.Customers.ToListAsync();
 		list.Insert(0, new Customer
 		{
@@ -346,6 +451,8 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 		{
 			cmbCustomer.SelectedValue = selectedValue;
 		}
+		ApplyInvoiceTypeUI(_requestElectronicInvoice);
+		UpdatePendingArcaBadge();
 		List<PaymentMethod> list2 = await db.PaymentMethods.Where((PaymentMethod p) => p.IsActive).ToListAsync();
 		if (list2.Count == 0)
 		{
@@ -759,7 +866,14 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 					openingDate = offlineCashRegister.OpeningDate;
 				}
 			}
-			new SalesHistoryForm(_cashRegisterId, _posNumber, openingDate, ReprintSaleFromHistory).ShowDialog(this);
+			new SalesHistoryForm(
+				_cashRegisterId,
+				_posNumber,
+				openingDate,
+				ReprintSaleFromHistory,
+				RetryArcaInvoiceFromHistory,
+				CancelSaleAndEmitCreditNoteAsync).ShowDialog(this);
+			UpdatePendingArcaBadge();
 		};
 		flowLayoutPanel.Controls.Add(btnSync);
 		flowLayoutPanel.Controls.Add(btnSettings);
@@ -1030,8 +1144,31 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 			BackColor = panelColor,
 			ForeColor = textColor,
 			FlatStyle = FlatStyle.Flat,
-			Font = new Font("Segoe UI", 12f)
+			Font = new Font("Segoe UI", 12f),
+			FormattingEnabled = true
 		};
+		cmbCustomer.Format += (s, ev) =>
+		{
+			if (ev.ListItem is Customer cItem)
+			{
+				if (cItem.Id == 0)
+				{
+					ev.Value = "Consumidor Final";
+				}
+				else
+				{
+					string doc = !string.IsNullOrWhiteSpace(cItem.Cuit) ? $"CUIT {cItem.Cuit}" : (!string.IsNullOrWhiteSpace(cItem.Dni) ? $"DNI {cItem.Dni}" : "");
+					string tc = cItem.TaxConditionId.HasValue ? GetTaxConditionName(cItem.TaxConditionId) : "";
+					string suffix = "";
+					if (!string.IsNullOrWhiteSpace(tc) && !tc.Equals("Consumidor Final", StringComparison.OrdinalIgnoreCase))
+						suffix += tc;
+					if (!string.IsNullOrWhiteSpace(doc))
+						suffix += (suffix.Length > 0 ? " · " : "") + doc;
+					ev.Value = string.IsNullOrEmpty(suffix) ? cItem.Name : $"{cItem.Name} ({suffix})";
+				}
+			}
+		};
+		cmbCustomer.SelectedIndexChanged += (s, ev) => ApplyInvoiceTypeUI(_requestElectronicInvoice);
 		Button btnNewCustomer = new Button
 		{
 			Text = "Nuevo (F5)",
@@ -1575,143 +1712,350 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 		}
 	}
 
-	private async Task CreateNewCustomerDialog()
+	private async Task<Customer?> CreateNewCustomerDialog(Customer? existingToEdit = null)
 	{
+		Customer? savedCustomer = null;
 		Form modal = new Form();
 		try
 		{
-			modal.Text = "Nuevo Cliente";
-			modal.Size = new Size(400, 420);
+			modal.Text = existingToEdit != null ? "Editar Datos Fiscales del Cliente" : "Crear / Buscar Cliente (ARCA)";
+			modal.Size = new Size(490, 560);
 			modal.StartPosition = FormStartPosition.CenterParent;
 			modal.BackColor = Color.FromArgb(20, 20, 30);
 			modal.ForeColor = Color.White;
 			modal.FormBorderStyle = FormBorderStyle.FixedDialog;
 			modal.MaximizeBox = false;
 			modal.MinimizeBox = false;
+
 			Label title = new Label
 			{
-				Text = "Crear/Buscar Cliente",
+				Text = existingToEdit != null ? "Editar Cliente Fiscal" : "Crear / Buscar Cliente (ARCA)",
 				Font = new Font("Segoe UI", 14f, FontStyle.Bold),
 				ForeColor = Color.LightSkyBlue,
 				AutoSize = true,
-				Location = new Point(30, 20)
+				Location = new Point(24, 16)
 			};
-			Label label = new Label
+
+			Label lblDoc = new Label
 			{
-				Text = "DNI / CUIT",
-				Location = new Point(30, 60),
-				AutoSize = true
+				Text = "DNI (7-8 díg.) o CUIT (11 díg. para Factura A)",
+				Location = new Point(24, 54),
+				AutoSize = true,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				ForeColor = Color.FromArgb(203, 213, 225)
 			};
 			TextBox txtDni = new TextBox
 			{
-				Location = new Point(30, 85),
-				Width = 320,
+				Location = new Point(24, 76),
+				Width = 280,
 				Font = new Font("Segoe UI", 12f),
 				BackColor = Color.FromArgb(30, 30, 45),
 				ForeColor = Color.White,
-				BorderStyle = BorderStyle.FixedSingle
+				BorderStyle = BorderStyle.FixedSingle,
+				Text = existingToEdit != null ? (!string.IsNullOrWhiteSpace(existingToEdit.Cuit) ? existingToEdit.Cuit : (existingToEdit.Dni ?? "")) : ""
 			};
-			Label label2 = new Label
+			Button btnLookupArca = new Button
 			{
-				Text = "Nombre Completo",
-				Location = new Point(30, 120),
-				AutoSize = true
+				Text = "🔍 Buscar ARCA",
+				Location = new Point(312, 74),
+				Width = 140,
+				Height = 31,
+				BackColor = Color.FromArgb(37, 99, 235),
+				ForeColor = Color.White,
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				Cursor = Cursors.Hand
 			};
+			btnLookupArca.FlatAppearance.BorderSize = 0;
+
+			Label lblArcaStatus = new Label
+			{
+				Text = "Ingrese CUIT (11 dígitos) y presione Buscar ARCA para autocompletar.",
+				Location = new Point(24, 110),
+				Size = new Size(430, 20),
+				Font = new Font("Segoe UI", 8.5f, FontStyle.Italic),
+				ForeColor = Color.FromArgb(148, 163, 184)
+			};
+
+			Label lblTaxCond = new Label
+			{
+				Text = "Condición frente al IVA",
+				Location = new Point(24, 136),
+				AutoSize = true,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				ForeColor = Color.FromArgb(203, 213, 225)
+			};
+			ComboBox cmbTaxCond = new ComboBox
+			{
+				Location = new Point(24, 158),
+				Width = 428,
+				Font = new Font("Segoe UI", 11f),
+				DropDownStyle = ComboBoxStyle.DropDownList,
+				BackColor = Color.FromArgb(30, 30, 45),
+				ForeColor = Color.White,
+				FlatStyle = FlatStyle.Flat
+			};
+			var tcOptions = new List<TaxConditionSyncDto>(_taxConditions);
+			if (!tcOptions.Any())
+			{
+				tcOptions.Add(new TaxConditionSyncDto { Id = 1, Name = "Consumidor Final" });
+				tcOptions.Add(new TaxConditionSyncDto { Id = 2, Name = "Responsable Inscripto" });
+				tcOptions.Add(new TaxConditionSyncDto { Id = 3, Name = "Monotributista" });
+				tcOptions.Add(new TaxConditionSyncDto { Id = 4, Name = "Exento" });
+			}
+			cmbTaxCond.DataSource = tcOptions;
+			cmbTaxCond.DisplayMember = "Name";
+			cmbTaxCond.ValueMember = "Id";
+			if (existingToEdit?.TaxConditionId.HasValue == true && tcOptions.Any(t => t.Id == existingToEdit.TaxConditionId.Value))
+			{
+				cmbTaxCond.SelectedValue = existingToEdit.TaxConditionId.Value;
+			}
+			else
+			{
+				var cf = tcOptions.FirstOrDefault(t => t.Name.ToLower().Contains("final"));
+				if (cf != null) cmbTaxCond.SelectedValue = cf.Id;
+			}
+
+			Label lblName = new Label { Text = "Nombre / Razón Social", Location = new Point(24, 198), AutoSize = true };
 			TextBox txtName = new TextBox
 			{
-				Location = new Point(30, 145),
-				Width = 320,
-				Font = new Font("Segoe UI", 12f),
+				Location = new Point(24, 220),
+				Width = 428,
+				Font = new Font("Segoe UI", 11.5f),
 				BackColor = Color.FromArgb(30, 30, 45),
 				ForeColor = Color.White,
-				BorderStyle = BorderStyle.FixedSingle
+				BorderStyle = BorderStyle.FixedSingle,
+				Text = existingToEdit?.Name ?? ""
 			};
-			Label label3 = new Label
+
+			Label lblAddress = new Label { Text = "Domicilio Fiscal", Location = new Point(24, 258), AutoSize = true };
+			TextBox txtAddress = new TextBox
 			{
-				Text = "Email",
-				Location = new Point(30, 180),
-				AutoSize = true
+				Location = new Point(24, 280),
+				Width = 428,
+				Font = new Font("Segoe UI", 11f),
+				BackColor = Color.FromArgb(30, 30, 45),
+				ForeColor = Color.White,
+				BorderStyle = BorderStyle.FixedSingle,
+				Text = existingToEdit?.Address ?? ""
 			};
+
+			Label lblEmail = new Label { Text = "Email (para envío de factura)", Location = new Point(24, 318), AutoSize = true };
 			TextBox txtEmail = new TextBox
 			{
-				Location = new Point(30, 205),
-				Width = 320,
-				Font = new Font("Segoe UI", 12f),
+				Location = new Point(24, 340),
+				Width = 428,
+				Font = new Font("Segoe UI", 11f),
 				BackColor = Color.FromArgb(30, 30, 45),
 				ForeColor = Color.White,
-				BorderStyle = BorderStyle.FixedSingle
+				BorderStyle = BorderStyle.FixedSingle,
+				Text = existingToEdit?.Email ?? ""
 			};
-			Label label4 = new Label
-			{
-				Text = "Teléfono",
-				Location = new Point(30, 240),
-				AutoSize = true
-			};
+
+			Label lblPhone = new Label { Text = "Teléfono", Location = new Point(24, 378), AutoSize = true };
 			TextBox txtPhone = new TextBox
 			{
-				Location = new Point(30, 265),
-				Width = 320,
-				Font = new Font("Segoe UI", 12f),
+				Location = new Point(24, 400),
+				Width = 428,
+				Font = new Font("Segoe UI", 11f),
 				BackColor = Color.FromArgb(30, 30, 45),
 				ForeColor = Color.White,
-				BorderStyle = BorderStyle.FixedSingle
+				BorderStyle = BorderStyle.FixedSingle,
+				Text = existingToEdit?.Phone ?? ""
 			};
+
 			Button button = new Button
 			{
 				Text = "Guardar y Seleccionar (Enter)",
-				Location = new Point(30, 320),
-				Width = 320,
-				Height = 40,
+				Location = new Point(24, 456),
+				Width = 428,
+				Height = 44,
 				BackColor = Color.FromArgb(16, 185, 129),
 				ForeColor = Color.White,
 				FlatStyle = FlatStyle.Flat,
-				Font = new Font("Segoe UI", 12f, FontStyle.Bold)
+				Font = new Font("Segoe UI", 11.5f, FontStyle.Bold),
+				Cursor = Cursors.Hand
 			};
 			button.FlatAppearance.BorderSize = 0;
-			modal.Controls.AddRange(title, label, txtDni, label2, txtName, label3, txtEmail, label4, txtPhone, button);
+
+			modal.Controls.AddRange(new Control[]
+			{
+				title, lblDoc, txtDni, btnLookupArca, lblArcaStatus,
+				lblTaxCond, cmbTaxCond, lblName, txtName,
+				lblAddress, txtAddress, lblEmail, txtEmail,
+				lblPhone, txtPhone, button
+			});
+
+			string foundLocality = existingToEdit?.Locality ?? "";
+
+			Action<string?> selectTaxConditionByName = (tcName) =>
+			{
+				if (string.IsNullOrWhiteSpace(tcName)) return;
+				string target = tcName.ToLower();
+				var matched = tcOptions.FirstOrDefault(t =>
+					t.Name.ToLower().Contains(target) ||
+					(target.Contains("inscripto") && t.Name.ToLower().Contains("inscripto")) ||
+					(target.Contains("monotribut") && t.Name.ToLower().Contains("monotribut")) ||
+					(target.Contains("exento") && t.Name.ToLower().Contains("exento")) ||
+					(target.Contains("final") && t.Name.ToLower().Contains("final")));
+				if (matched != null) cmbTaxCond.SelectedValue = matched.Id;
+			};
+
 			txtDni.Leave += async delegate
 			{
-				string dni2 = txtDni.Text.Trim();
-				if (string.IsNullOrEmpty(dni2))
-				{
-					return;
-				}
+				string rawDoc = new string(txtDni.Text.Where(char.IsDigit).ToArray());
+				if (string.IsNullOrEmpty(rawDoc) || existingToEdit != null) return;
 				using LocalDbContext localDbContext = new LocalDbContext();
-				Customer customer2 = await localDbContext.Customers.FirstOrDefaultAsync((Customer c) => c.Dni == dni2 || c.Cuit == dni2);
+				Customer? customer2 = await localDbContext.Customers.FirstOrDefaultAsync(c => c.Cuit == rawDoc || c.Dni == rawDoc);
 				if (customer2 != null)
 				{
 					txtName.Text = customer2.Name;
-					txtEmail.Text = customer2.Email;
-					txtPhone.Text = customer2.Phone;
-					title.Text = "Cliente Existente";
+					txtAddress.Text = customer2.Address ?? "";
+					txtEmail.Text = customer2.Email ?? "";
+					txtPhone.Text = customer2.Phone ?? "";
+					foundLocality = customer2.Locality ?? "";
+					if (customer2.TaxConditionId.HasValue && tcOptions.Any(t => t.Id == customer2.TaxConditionId.Value))
+					{
+						cmbTaxCond.SelectedValue = customer2.TaxConditionId.Value;
+					}
+					title.Text = "Cliente Existente (Editable)";
 					title.ForeColor = Color.YellowGreen;
+					lblArcaStatus.Text = "Cliente encontrado en base local.";
+					lblArcaStatus.ForeColor = Color.YellowGreen;
 				}
 			};
+
+			btnLookupArca.Click += async delegate
+			{
+				string digits = new string(txtDni.Text.Where(char.IsDigit).ToArray());
+				if (digits.Length != 11)
+				{
+					lblArcaStatus.Text = "Ingrese un CUIT válido de 11 dígitos para consultar Padrón ARCA.";
+					lblArcaStatus.ForeColor = Color.FromArgb(251, 191, 36);
+					txtDni.Focus();
+					return;
+				}
+
+				btnLookupArca.Enabled = false;
+				btnLookupArca.Text = "Consultando...";
+				lblArcaStatus.Text = "Consultando Padrón ARCA en el servidor...";
+				lblArcaStatus.ForeColor = Color.LightSkyBlue;
+
+				try
+				{
+					using var http = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(12) };
+					var resp = await http.GetAsync($"{AppConfig.ServerUrl}/api/arca/padron/{digits}");
+					var json = await resp.Content.ReadAsStringAsync();
+					using var doc = JsonDocument.Parse(json);
+					var root = doc.RootElement;
+					bool ok = root.TryGetProperty("success", out var okProp) && okProp.GetBoolean();
+					if (ok)
+					{
+						txtDni.Text = digits;
+						string name = root.TryGetProperty("name", out var nProp) ? (nProp.GetString() ?? "") : "";
+						string addr = root.TryGetProperty("address", out var aProp) ? (aProp.GetString() ?? "") : "";
+						string loc = root.TryGetProperty("locality", out var lProp) ? (lProp.GetString() ?? "") : "";
+						string tc = root.TryGetProperty("taxCondition", out var tcProp) ? (tcProp.GetString() ?? "") : "";
+						int? tcId = (root.TryGetProperty("taxConditionId", out var tcIdProp) && tcIdProp.ValueKind == JsonValueKind.Number && tcIdProp.TryGetInt32(out int parsedTcId))
+							? parsedTcId : (int?)null;
+
+						if (!string.IsNullOrWhiteSpace(name)) txtName.Text = name;
+						if (!string.IsNullOrWhiteSpace(addr)) txtAddress.Text = string.IsNullOrWhiteSpace(loc) ? addr : $"{addr} - {loc}";
+						foundLocality = loc;
+
+						if (tcId.HasValue && tcOptions.Any(t => t.Id == tcId.Value))
+							cmbTaxCond.SelectedValue = tcId.Value;
+						else
+							selectTaxConditionByName(tc);
+
+						lblArcaStatus.Text = $"✔ Padrón ARCA: {tc}";
+						lblArcaStatus.ForeColor = Color.FromArgb(52, 211, 153);
+					}
+					else
+					{
+						string errMsg = root.TryGetProperty("message", out var mProp) ? (mProp.GetString() ?? "No encontrado.") : "No encontrado.";
+						lblArcaStatus.Text = errMsg;
+						lblArcaStatus.ForeColor = Color.FromArgb(248, 113, 113);
+					}
+				}
+				catch (Exception ex)
+				{
+					lblArcaStatus.Text = "Sin conexión con servidor/ARCA: " + ex.Message;
+					lblArcaStatus.ForeColor = Color.FromArgb(251, 191, 36);
+				}
+				finally
+				{
+					btnLookupArca.Enabled = true;
+					btnLookupArca.Text = "🔍 Buscar ARCA";
+				}
+			};
+
 			button.Click += async delegate
 			{
 				if (string.IsNullOrWhiteSpace(txtName.Text))
 				{
-					MessageBox.Show("El nombre es requerido.");
+					MessageBox.Show("El nombre o razón social es requerido.", "Atención", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 					return;
 				}
+
+				string rawDoc = new string(txtDni.Text.Where(char.IsDigit).ToArray());
+				var selectedTc = cmbTaxCond.SelectedItem as TaxConditionSyncDto;
+				string tcLower = (selectedTc?.Name ?? "").ToLower();
+				bool requiresCuit = tcLower.Contains("inscripto") || tcLower.Contains("monotributo") || tcLower.Contains("monotributista");
+				if (requiresCuit && rawDoc.Length != 11)
+				{
+					MessageBox.Show($"Para condición '{selectedTc?.Name}' (Factura A) debe ingresar un CUIT válido de 11 dígitos.", "CUIT Requerido por ARCA", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+					txtDni.Focus();
+					return;
+				}
+
+				string? cuitVal = rawDoc.Length == 11 ? rawDoc : null;
+				string? dniVal = (rawDoc.Length > 0 && rawDoc.Length != 11) ? rawDoc : null;
+
 				using LocalDbContext db = new LocalDbContext();
-				string dni = txtDni.Text.Trim();
-				Customer customer = ((!string.IsNullOrEmpty(dni)) ? (await db.Customers.FirstOrDefaultAsync((Customer c) => c.Dni == dni || c.Cuit == dni)) : null);
-				Customer cust = customer;
+				Customer? cust = null;
+				if (existingToEdit != null && existingToEdit.Id > 0)
+				{
+					cust = await db.Customers.FirstOrDefaultAsync(c => c.Id == existingToEdit.Id);
+				}
+				if (cust == null && !string.IsNullOrEmpty(rawDoc))
+				{
+					cust = await db.Customers.FirstOrDefaultAsync(c => c.Cuit == rawDoc || c.Dni == rawDoc);
+				}
+
 				if (cust == null)
 				{
 					cust = new Customer
 					{
 						Name = txtName.Text.Trim(),
-						Dni = (string.IsNullOrEmpty(dni) ? null : dni),
-						Email = txtEmail.Text.Trim(),
-						Phone = txtPhone.Text.Trim(),
+						Cuit = cuitVal,
+						Dni = dniVal,
+						TaxConditionId = selectedTc?.Id,
+						Address = string.IsNullOrWhiteSpace(txtAddress.Text) ? null : txtAddress.Text.Trim(),
+						Locality = string.IsNullOrWhiteSpace(foundLocality) ? null : foundLocality,
+						Email = string.IsNullOrWhiteSpace(txtEmail.Text) ? null : txtEmail.Text.Trim(),
+						Phone = string.IsNullOrWhiteSpace(txtPhone.Text) ? null : txtPhone.Text.Trim(),
 						IsActive = true
 					};
 					db.Customers.Add(cust);
 					db.Entry(cust).Property("IsSynced").CurrentValue = false;
-					await db.SaveChangesAsync();
 				}
+				else
+				{
+					cust.Name = txtName.Text.Trim();
+					cust.Cuit = cuitVal;
+					cust.Dni = dniVal;
+					cust.TaxConditionId = selectedTc?.Id;
+					cust.Address = string.IsNullOrWhiteSpace(txtAddress.Text) ? null : txtAddress.Text.Trim();
+					if (!string.IsNullOrWhiteSpace(foundLocality)) cust.Locality = foundLocality;
+					cust.Email = string.IsNullOrWhiteSpace(txtEmail.Text) ? null : txtEmail.Text.Trim();
+					cust.Phone = string.IsNullOrWhiteSpace(txtPhone.Text) ? null : txtPhone.Text.Trim();
+					db.Entry(cust).Property("IsSynced").CurrentValue = false;
+				}
+
+				await db.SaveChangesAsync();
+				savedCustomer = cust;
+
 				List<Customer> list = await db.Customers.ToListAsync();
 				list.Insert(0, new Customer
 				{
@@ -1720,11 +2064,12 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 				});
 				cmbCustomer.DataSource = list;
 				cmbCustomer.SelectedValue = cust.Id;
+				ApplyInvoiceTypeUI(_requestElectronicInvoice);
 				modal.DialogResult = DialogResult.OK;
 				modal.Close();
 			};
 			modal.AcceptButton = button;
-			modal.ShowDialog();
+			modal.ShowDialog(this);
 			txtBarcode.Focus();
 		}
 		finally
@@ -1735,6 +2080,7 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 			}
 			txtBarcode.Focus();
 		}
+		return savedCustomer;
 	}
 
 	private async Task ProcessDepartmentSale(Department dept)
@@ -2109,7 +2455,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		try
 		{
 			modal.Text = "Finalizar Venta";
-			modal.ClientSize = new Size(560, 670);
+			modal.ClientSize = new Size(560, 718);
 			modal.StartPosition = FormStartPosition.CenterParent;
 			modal.BackColor = Color.FromArgb(17, 21, 34);
 			modal.ForeColor = Color.White;
@@ -2117,13 +2463,99 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 			modal.MaximizeBox = false;
 			modal.MinimizeBox = false;
 
-			Label title = new Label { Text = "Cobro Dividido", Font = new Font("Segoe UI", 15f, FontStyle.Bold), ForeColor = Color.FromArgb(56, 189, 248), AutoSize = false, Location = new Point(24, 12), Size = new Size(320, 36), TextAlign = ContentAlignment.MiddleLeft };
-			Label lblEscHint = new Label { Text = "[ESC] Cancelar", Font = new Font("Segoe UI", 9.5f, FontStyle.Regular), ForeColor = Color.FromArgb(148, 163, 184), AutoSize = false, Size = new Size(180, 36), Location = new Point(356, 12), TextAlign = ContentAlignment.MiddleRight };
+			Label title = new Label { Text = "Cobro Dividido", Font = new Font("Segoe UI", 15f, FontStyle.Bold), ForeColor = Color.FromArgb(56, 189, 248), AutoSize = false, Location = new Point(24, 10), Size = new Size(320, 34), TextAlign = ContentAlignment.MiddleLeft };
+			Label lblEscHint = new Label { Text = "[ESC] Cancelar", Font = new Font("Segoe UI", 9.5f, FontStyle.Regular), ForeColor = Color.FromArgb(148, 163, 184), AutoSize = false, Size = new Size(180, 34), Location = new Point(356, 10), TextAlign = ContentAlignment.MiddleRight };
+
+			// Franja fiscal ARCA en cobro: muestra Factura A/B/C + Cliente y permite cambiarlo al vuelo
+			Panel pnlFiscalBar = new Panel
+			{
+				Location = new Point(24, 48),
+				Size = new Size(512, 42),
+				BackColor = Color.FromArgb(24, 34, 52),
+				BorderStyle = BorderStyle.FixedSingle
+			};
+			Label lblFiscalBadge = new Label
+			{
+				Location = new Point(10, 4),
+				Size = new Size(275, 32),
+				AutoSize = false,
+				Font = new Font("Segoe UI", 9.5f, FontStyle.Bold),
+				TextAlign = ContentAlignment.MiddleLeft
+			};
+			Button btnQuickFiscalCust = new Button
+			{
+				Text = "Cliente / Fact. A",
+				Location = new Point(288, 6),
+				Size = new Size(124, 28),
+				BackColor = Color.FromArgb(37, 99, 235),
+				ForeColor = Color.White,
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+				Cursor = Cursors.Hand
+			};
+			btnQuickFiscalCust.FlatAppearance.BorderSize = 0;
+			Button btnToggleArcaModal = new Button
+			{
+				Text = "ARCA / Int.",
+				Location = new Point(416, 6),
+				Size = new Size(88, 28),
+				BackColor = Color.FromArgb(51, 65, 85),
+				ForeColor = Color.White,
+				FlatStyle = FlatStyle.Flat,
+				Font = new Font("Segoe UI", 8.5f, FontStyle.Bold),
+				Cursor = Cursors.Hand
+			};
+			btnToggleArcaModal.FlatAppearance.BorderSize = 0;
+			pnlFiscalBar.Controls.AddRange(new Control[] { lblFiscalBadge, btnQuickFiscalCust, btnToggleArcaModal });
+
+			Action refreshFiscalBar = () =>
+			{
+				Customer? curCust = null;
+				if (sale.CustomerId.HasValue && sale.CustomerId.Value > 0)
+				{
+					using var cdb = new LocalDbContext();
+					curCust = cdb.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value);
+				}
+				var preview = ResolveExpectedInvoicePreview(curCust, sale.RequestElectronicInvoice);
+				string custShort = curCust != null ? curCust.Name : "Consumidor Final";
+				if (custShort.Length > 18) custShort = custShort.Substring(0, 18) + "…";
+				lblFiscalBadge.Text = sale.RequestElectronicInvoice
+					? $"{preview.Label.Split('·')[0].Trim()} · {custShort}"
+					: $"TICKET INTERNO · {custShort}";
+				lblFiscalBadge.ForeColor = preview.AccentColor;
+				btnToggleArcaModal.BackColor = sale.RequestElectronicInvoice ? Color.FromArgb(2, 132, 199) : Color.FromArgb(71, 85, 105);
+				btnToggleArcaModal.Text = sale.RequestElectronicInvoice ? "ARCA ✔" : "Interno";
+			};
+			refreshFiscalBar();
+
+			btnQuickFiscalCust.Click += async (s, ev) =>
+			{
+				Customer? currentCust = null;
+				if (sale.CustomerId.HasValue && sale.CustomerId.Value > 0)
+				{
+					using var cdb = new LocalDbContext();
+					currentCust = cdb.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value);
+				}
+				var updatedCust = await CreateNewCustomerDialog(currentCust);
+				if (updatedCust != null)
+				{
+					sale.CustomerId = updatedCust.Id;
+					sale.RequestElectronicInvoice = true;
+					ApplyInvoiceTypeUI(true);
+					refreshFiscalBar();
+				}
+			};
+			btnToggleArcaModal.Click += (s, ev) =>
+			{
+				sale.RequestElectronicInvoice = !sale.RequestElectronicInvoice;
+				ApplyInvoiceTypeUI(sale.RequestElectronicInvoice);
+				refreshFiscalBar();
+			};
 
 			// Tarjeta de resumen de importes
 			Panel pnlSummary = new Panel
 			{
-				Location = new Point(24, 54),
+				Location = new Point(24, 98),
 				Size = new Size(512, 138),
 				BackColor = Color.FromArgb(26, 32, 48),
 				BorderStyle = BorderStyle.FixedSingle
@@ -2142,9 +2574,9 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 
 			pnlSummary.Controls.AddRange(new Control[] { lblSubTitle, lblTotalText, lblDtoTitle, lblDtoVal, pnlDivider, lblFaltaTitle, lblFaltaPagar });
 			
-			Label lblMethod = new Label { Text = "Medio de Pago", Location = new Point(24, 202), Size = new Size(200, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(203, 213, 225), TextAlign = ContentAlignment.MiddleLeft };
-			Label lblMethodBadge = new Label { Text = "", Location = new Point(226, 202), Size = new Size(310, 24), AutoSize = false, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(56, 189, 248), TextAlign = ContentAlignment.MiddleRight };
-			ComboBox localCmbPaymentMethod = new ComboBox { Location = new Point(24, 230), Width = 512, Font = new Font("Segoe UI", 12f, FontStyle.Bold), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 38, 56), ForeColor = Color.White };
+			Label lblMethod = new Label { Text = "Medio de Pago", Location = new Point(24, 246), Size = new Size(200, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(203, 213, 225), TextAlign = ContentAlignment.MiddleLeft };
+			Label lblMethodBadge = new Label { Text = "", Location = new Point(226, 246), Size = new Size(310, 24), AutoSize = false, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold), ForeColor = Color.FromArgb(56, 189, 248), TextAlign = ContentAlignment.MiddleRight };
+			ComboBox localCmbPaymentMethod = new ComboBox { Location = new Point(24, 274), Width = 512, Font = new Font("Segoe UI", 12f, FontStyle.Bold), DropDownStyle = ComboBoxStyle.DropDownList, FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(30, 38, 56), ForeColor = Color.White };
 			
 			using LocalDbContext db = new LocalDbContext();
 			List<PaymentMethod> list = db.PaymentMethods.Where((PaymentMethod p) => p.IsActive).ToList();
@@ -2167,12 +2599,12 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				else localCmbPaymentMethod.SelectedIndex = 0;
 			}
 
-			Label labelAmount = new Label { Text = "Monto con el que abona ($)", Location = new Point(24, 276), Size = new Size(256, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(203, 213, 225), TextAlign = ContentAlignment.MiddleLeft };
-			Label lblVueltoCaption = new Label { Text = "Su Vuelto ($)", Location = new Point(288, 276), Size = new Size(248, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(251, 191, 36), TextAlign = ContentAlignment.MiddleLeft };
+			Label labelAmount = new Label { Text = "Monto con el que abona ($)", Location = new Point(24, 320), Size = new Size(256, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(203, 213, 225), TextAlign = ContentAlignment.MiddleLeft };
+			Label lblVueltoCaption = new Label { Text = "Su Vuelto ($)", Location = new Point(288, 320), Size = new Size(248, 24), AutoSize = false, Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(251, 191, 36), TextAlign = ContentAlignment.MiddleLeft };
 
 			Panel pnlInputBox = new Panel
 			{
-				Location = new Point(24, 304),
+				Location = new Point(24, 348),
 				Size = new Size(248, 48),
 				BackColor = Color.FromArgb(15, 20, 32),
 				BorderStyle = BorderStyle.FixedSingle
@@ -2182,7 +2614,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 
 			Panel pnlVueltoBox = new Panel
 			{
-				Location = new Point(288, 304),
+				Location = new Point(288, 348),
 				Size = new Size(248, 48),
 				BackColor = Color.FromArgb(38, 33, 18),
 				BorderStyle = BorderStyle.FixedSingle
@@ -2193,25 +2625,25 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 			// Botones rápidos de efectivo para agilizar el cobro
 			FlowLayoutPanel pnlQuickCash = new FlowLayoutPanel
 			{
-				Location = new Point(24, 360),
+				Location = new Point(24, 404),
 				Size = new Size(512, 34),
 				BackColor = Color.Transparent,
 				WrapContents = false,
 				Margin = new Padding(0)
 			};
 
-			Button btnAddPayment = new Button { Text = "+ AGREGAR PAGO [Enter]", Location = new Point(24, 402), Width = 512, Height = 46, BackColor = Color.FromArgb(37, 99, 235), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Cursor = Cursors.Hand };
+			Button btnAddPayment = new Button { Text = "+ AGREGAR PAGO [Enter]", Location = new Point(24, 446), Width = 512, Height = 46, BackColor = Color.FromArgb(37, 99, 235), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 11f, FontStyle.Bold), Cursor = Cursors.Hand };
 			btnAddPayment.FlatAppearance.BorderSize = 0;
 			
-			Label lblPagosTitle = new Label { Text = "Pagos Agregados:", Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 190, 205), AutoSize = false, Location = new Point(24, 458), Size = new Size(512, 24), TextAlign = ContentAlignment.MiddleLeft };
-			ListBox lstPayments = new ListBox { Location = new Point(24, 486), Size = new Size(452, 88), IntegralHeight = false, Font = new Font("Segoe UI", 11f, FontStyle.Bold), BackColor = Color.FromArgb(26, 32, 48), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
-			Button btnRemovePayment = new Button { Text = "🗑", Location = new Point(484, 486), Size = new Size(52, 88), BackColor = Color.FromArgb(220, 38, 38), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 14f), Cursor = Cursors.Hand };
+			Label lblPagosTitle = new Label { Text = "Pagos Agregados:", Font = new Font("Segoe UI", 10f, FontStyle.Bold), ForeColor = Color.FromArgb(180, 190, 205), AutoSize = false, Location = new Point(24, 502), Size = new Size(512, 24), TextAlign = ContentAlignment.MiddleLeft };
+			ListBox lstPayments = new ListBox { Location = new Point(24, 530), Size = new Size(452, 88), IntegralHeight = false, Font = new Font("Segoe UI", 11f, FontStyle.Bold), BackColor = Color.FromArgb(26, 32, 48), ForeColor = Color.White, BorderStyle = BorderStyle.FixedSingle };
+			Button btnRemovePayment = new Button { Text = "🗑", Location = new Point(484, 530), Size = new Size(52, 88), BackColor = Color.FromArgb(220, 38, 38), ForeColor = Color.White, FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 14f), Cursor = Cursors.Hand };
 			btnRemovePayment.FlatAppearance.BorderSize = 0;
 
-			Button button = new Button { Text = "✔ CONFIRMAR VENTA [Enter]", Location = new Point(24, 590), Width = 512, Height = 56, BackColor = Color.FromArgb(55, 65, 81), ForeColor = Color.FromArgb(156, 163, 175), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 13f, FontStyle.Bold), Enabled = false, Cursor = Cursors.Hand };
+			Button button = new Button { Text = "✔ CONFIRMAR VENTA [Enter]", Location = new Point(24, 634), Width = 512, Height = 56, BackColor = Color.FromArgb(55, 65, 81), ForeColor = Color.FromArgb(156, 163, 175), FlatStyle = FlatStyle.Flat, Font = new Font("Segoe UI", 13f, FontStyle.Bold), Enabled = false, Cursor = Cursors.Hand };
 			button.FlatAppearance.BorderSize = 0;
 			
-			modal.Controls.AddRange(new Control[] { title, lblEscHint, pnlSummary, lblMethod, lblMethodBadge, localCmbPaymentMethod, labelAmount, lblVueltoCaption, pnlInputBox, pnlVueltoBox, pnlQuickCash, btnAddPayment, lblPagosTitle, lstPayments, btnRemovePayment, button });
+			modal.Controls.AddRange(new Control[] { title, lblEscHint, pnlFiscalBar, pnlSummary, lblMethod, lblMethodBadge, localCmbPaymentMethod, labelAmount, lblVueltoCaption, pnlInputBox, pnlVueltoBox, pnlQuickCash, btnAddPayment, lblPagosTitle, lstPayments, btnRemovePayment, button });
 			
 			decimal remainingToPay = total;
 			decimal totalPaid = 0m;
@@ -2609,35 +3041,15 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 											bool isSuccess = root.TryGetProperty("success", out var successProp) && successProp.GetBoolean();
 											if (isSuccess)
 											{
-												string cae = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "";
-												string caeExp = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "";
-												if (string.IsNullOrWhiteSpace(caeExp))
-												{
-													caeExp = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
-												}
-												fiscalInfo = new FiscalTicketInfo
-												{
-													CAE = cae,
-													CAEExpiration = caeExp,
-													VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
-													InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
-													InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
-													CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
-													DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
-													DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
-													NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
-													VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
-													ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
-													QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
-												};
-												caeTextoAdicional = $"\nCAE: {cae}\nVto CAE: {caeExp}\n[Comprobante Autorizado ARCA]";
+												fiscalInfo = ParseFiscalTicketInfo(root);
+												caeTextoAdicional = $"\nCAE: {fiscalInfo.CAE}\nVto CAE: {fiscalInfo.CAEExpiration}\n[Comprobante Autorizado ARCA]";
 												SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
 											}
 											else
 											{
 												string errorMsg = root.TryGetProperty("message", out var msgProp) ? msgProp.GetString() : "Error desconocido.";
-												MessageBox.Show("Fallo factura:\n" + errorMsg, "Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-												caeTextoAdicional = "\n** ERROR AL FACTURAR **";
+												MessageBox.Show("Fallo factura:\n" + errorMsg + "\n\nPuede corregir el cliente y reintentar desde Historial / Anular.", "Error ARCA", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+												caeTextoAdicional = "\n** ERROR AL FACTURAR (Reintentar desde Historial) **";
 											}
 										}
 									}
@@ -2651,7 +3063,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 					
 					string text2 = GenerateTicketText(sale, caeTextoAdicional, fiscalInfo);
 					bool isFiscalTicket = fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber);
-					PrintTicket(text2, configuredPrinter, 1, fiscalInfo?.QrUrl, isFiscalTicket);
+					PrintTicket(text2, configuredPrinter, Math.Max(1, _printCopies), fiscalInfo?.QrUrl, isFiscalTicket);
 					string confirmationMsg = isFiscalTicket
 						? $"Venta registrada.\n{(string.IsNullOrWhiteSpace(fiscalInfo!.InvoiceType) ? "Factura" : fiscalInfo.InvoiceType)}: {fiscalInfo.VoucherNumber}"
 						: $"Venta registrada.\nTicket: {_posNumber:D5}-{sale.Id:D8}";
@@ -2659,7 +3071,9 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 					gridItems.Rows.Clear();
 					UpdateArticleImage(null);
 					UpdateTotals();
+					if (cmbCustomer.Items.Count > 0) cmbCustomer.SelectedValue = 0;
 					ApplyInvoiceTypeUI(AppConfig.DefaultRequestElectronicInvoice);
+					UpdatePendingArcaBadge();
 					isProcessingSale = false;
 					modal.Cursor = Cursors.Default;
 					modal.DialogResult = DialogResult.OK;
@@ -3132,6 +3546,305 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		}
 	}
 
+	private static string GetCreditNoteCachePath(Guid saleGlobalId)
+	{
+		string dir = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "FiscalTickets");
+		if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir);
+		return System.IO.Path.Combine(dir, $"{saleGlobalId}_nc.json");
+	}
+
+	private static void SaveLocalCreditNoteInfo(Guid saleGlobalId, FiscalTicketInfo info)
+	{
+		try
+		{
+			string path = GetCreditNoteCachePath(saleGlobalId);
+			string json = System.Text.Json.JsonSerializer.Serialize(info);
+			System.IO.File.WriteAllText(path, json);
+		}
+		catch { }
+	}
+
+	private static FiscalTicketInfo? LoadLocalCreditNoteInfo(Guid saleGlobalId)
+	{
+		try
+		{
+			string path = GetCreditNoteCachePath(saleGlobalId);
+			if (!System.IO.File.Exists(path)) return null;
+			string json = System.IO.File.ReadAllText(path);
+			return System.Text.Json.JsonSerializer.Deserialize<FiscalTicketInfo>(json);
+		}
+		catch
+		{
+			return null;
+		}
+	}
+
+	private static FiscalTicketInfo ParseFiscalTicketInfo(JsonElement root)
+	{
+		string cae = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "";
+		string caeExp = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "";
+		if (string.IsNullOrWhiteSpace(caeExp))
+		{
+			caeExp = DateTime.Now.AddDays(10).ToString("dd/MM/yyyy");
+		}
+		var info = new FiscalTicketInfo
+		{
+			CAE = cae,
+			CAEExpiration = caeExp,
+			IssueDate = root.TryGetProperty("issueDate", out var idProp) ? (idProp.GetString() ?? "") : "",
+			VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
+			InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
+			InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
+			CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
+			CondicionIVAReceptorId = root.TryGetProperty("condicionIvaReceptorId", out var cirProp) && cirProp.TryGetInt32(out int cir) ? cir : 5,
+			DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
+			DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
+			NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
+			VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
+			ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
+			AssociatedVoucher = root.TryGetProperty("associatedVoucher", out var avProp) ? (avProp.GetString() ?? "") : "",
+			QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
+		};
+
+		if (root.TryGetProperty("vatDetails", out var vdProp) && vdProp.ValueKind == JsonValueKind.Array)
+		{
+			foreach (var el in vdProp.EnumerateArray())
+			{
+				info.VatDetails.Add(new FiscalVatDetail
+				{
+					AfipId = el.TryGetProperty("afipId", out var idEl) && idEl.TryGetInt32(out int aid) ? aid : 5,
+					Rate = el.TryGetProperty("rate", out var rEl) && rEl.TryGetDecimal(out decimal r) ? r : 21m,
+					BaseImp = el.TryGetProperty("baseImp", out var bEl) && bEl.TryGetDecimal(out decimal b) ? b : 0m,
+					Importe = el.TryGetProperty("importe", out var iEl) && iEl.TryGetDecimal(out decimal imp) ? imp : 0m
+				});
+			}
+		}
+
+		return info;
+	}
+
+	public async Task RetryArcaInvoiceFromHistory(int localSaleId)
+	{
+		try
+		{
+			Sale? sale;
+			string configuredPrinter = "";
+			using (LocalDbContext db = new LocalDbContext())
+			{
+				sale = db.Sales
+					.Include(s => s.Items)
+					.Include(s => s.Payments)
+					.FirstOrDefault(s => s.Id == localSaleId);
+				var pSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "TicketPrinter");
+				if (pSetting != null) configuredPrinter = pSetting.Value;
+			}
+
+			if (sale == null)
+			{
+				MessageBox.Show("No se encontró la venta seleccionada.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+			if (sale.IsCancelled)
+			{
+				MessageBox.Show("No se puede facturar una venta anulada.", "Aviso", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+
+			var existingFiscal = LoadLocalFiscalTicketInfo(sale.GlobalId);
+			if (existingFiscal != null && !string.IsNullOrWhiteSpace(existingFiscal.CAE))
+			{
+				MessageBox.Show($"Esta venta ya posee comprobante autorizado ARCA:\n{existingFiscal.InvoiceType} N° {existingFiscal.VoucherNumber}\nCAE: {existingFiscal.CAE}", "Ya Autorizada", MessageBoxButtons.OK, MessageBoxIcon.Information);
+				return;
+			}
+
+			// Marcar como factura ARCA y sincronizar con el servidor antes de solicitar CAE
+			using (LocalDbContext dbUpd = new LocalDbContext())
+			{
+				var sEntity = dbUpd.Sales.FirstOrDefault(s => s.Id == localSaleId);
+				if (sEntity != null)
+				{
+					sEntity.RequestElectronicInvoice = true;
+					sEntity.IsSynced = false;
+					await dbUpd.SaveChangesAsync();
+				}
+			}
+
+			bool keepTrying = true;
+			while (keepTrying)
+			{
+				keepTrying = false;
+				await _syncWorker.PerformSyncAsync();
+
+				using var httpClient = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+				var res = await httpClient.PostAsync(AppConfig.ServerUrl + "/api/invoice/quick/" + sale.GlobalId, null);
+				var jsonStr = await res.Content.ReadAsStringAsync();
+
+				if (res.IsSuccessStatusCode)
+				{
+					using var doc = JsonDocument.Parse(jsonStr);
+					var root = doc.RootElement;
+					if (root.TryGetProperty("success", out var okProp) && okProp.GetBoolean())
+					{
+						var fiscalInfo = ParseFiscalTicketInfo(root);
+						SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
+						string caeTexto = $"\nCAE: {fiscalInfo.CAE}\nVto CAE: {fiscalInfo.CAEExpiration}\n[Comprobante Autorizado ARCA]";
+
+						// Recargar venta actualizada (por si cambió el cliente)
+						using (LocalDbContext dbReload = new LocalDbContext())
+						{
+							sale = dbReload.Sales.Include(s => s.Items).Include(s => s.Payments).FirstOrDefault(s => s.Id == localSaleId) ?? sale;
+						}
+						string ticketText = GenerateTicketText(sale, caeTexto, fiscalInfo);
+						PrintTicket(ticketText, configuredPrinter, 1, fiscalInfo.QrUrl, true);
+						UpdatePendingArcaBadge();
+						MessageBox.Show($"Factura autorizada e impresa con éxito:\n{fiscalInfo.InvoiceType} N° {fiscalInfo.VoucherNumber}\nCAE: {fiscalInfo.CAE}", "ARCA Autorizado", MessageBoxButtons.OK, MessageBoxIcon.Information);
+						return;
+					}
+					else
+					{
+						string errMsg = root.TryGetProperty("message", out var mProp) ? (mProp.GetString() ?? "Error desconocido.") : "Error desconocido.";
+						var ans = MessageBox.Show(
+							$"ARCA rechazó el comprobante:\n{errMsg}\n\n¿Desea editar/asignar el cliente (DNI, CUIT o Condición IVA) y reintentar ahora?",
+							"Error al Facturar en ARCA",
+							MessageBoxButtons.YesNo,
+							MessageBoxIcon.Warning);
+
+						if (ans == DialogResult.Yes)
+						{
+							Customer? currentCust = null;
+							if (sale.CustomerId.HasValue && sale.CustomerId.Value > 0)
+							{
+								using var cdb = new LocalDbContext();
+								currentCust = cdb.Customers.FirstOrDefault(c => c.Id == sale.CustomerId.Value);
+							}
+							var editedCust = await CreateNewCustomerDialog(currentCust);
+							if (editedCust != null)
+							{
+								using var dbFix = new LocalDbContext();
+								var sFix = dbFix.Sales.FirstOrDefault(s => s.Id == localSaleId);
+								if (sFix != null)
+								{
+									sFix.CustomerId = editedCust.Id;
+									sFix.RequestElectronicInvoice = true;
+									sFix.IsSynced = false;
+									await dbFix.SaveChangesAsync();
+									sale.CustomerId = editedCust.Id;
+								}
+								keepTrying = true;
+							}
+						}
+						return;
+					}
+				}
+				else
+				{
+					MessageBox.Show($"No se pudo comunicar con el servidor para facturar (HTTP {(int)res.StatusCode}).", "Error de Conexión", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				}
+			}
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("Error al reintentar factura ARCA: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
+	}
+
+	public async Task CancelSaleAndEmitCreditNoteAsync(int localSaleId)
+	{
+		try
+		{
+			Sale? sale;
+			string configuredPrinter = "";
+			using (LocalDbContext db = new LocalDbContext())
+			{
+				sale = db.Sales
+					.Include(s => s.Items)
+					.Include(s => s.Payments)
+					.FirstOrDefault(s => s.Id == localSaleId);
+				var pSetting = db.SystemSettings.FirstOrDefault(s => s.Key == "TicketPrinter");
+				if (pSetting != null) configuredPrinter = pSetting.Value;
+			}
+
+			if (sale == null || sale.IsCancelled)
+			{
+				MessageBox.Show("Esta venta ya está anulada o no existe.", "Atención", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+				return;
+			}
+
+			var fiscalInfo = LoadLocalFiscalTicketInfo(sale.GlobalId);
+			bool hasArcaInvoice = (fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.CAE)) || sale.RequestElectronicInvoice;
+			string voucherLabel = (fiscalInfo != null && !string.IsNullOrWhiteSpace(fiscalInfo.VoucherNumber))
+				? $"{fiscalInfo.InvoiceType} {fiscalInfo.VoucherNumber}"
+				: $"{_posNumber:D5}-{sale.Id:D8}";
+
+			string confirmMsg = hasArcaInvoice
+				? $"¿Estás seguro de que deseas anular el comprobante {voucherLabel} por {sale.TotalAmount:C2}?\n\nEsta venta tiene Factura ARCA: se emitirá automáticamente una NOTA DE CRÉDITO electrónica ante ARCA y se imprimirá el ticket.\nEsta acción es irreversible y se descontará del cierre de caja actual."
+				: $"¿Estás seguro de que deseas anular el comprobante {voucherLabel} por {sale.TotalAmount:C2}?\n\nEsta acción es irreversible y se descontará del cierre de caja actual.";
+
+			if (MessageBox.Show(confirmMsg, "Confirmar Anulación", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+			{
+				return;
+			}
+
+			using (LocalDbContext dbCancel = new LocalDbContext())
+			{
+				var sCancel = dbCancel.Sales.FirstOrDefault(s => s.Id == localSaleId);
+				if (sCancel == null) return;
+				sCancel.IsCancelled = true;
+				sCancel.CancellationDate = DateTime.Now;
+				sCancel.IsSynced = false;
+				await dbCancel.SaveChangesAsync();
+			}
+
+			UpdatePendingArcaBadge();
+
+			if (hasArcaInvoice)
+			{
+				try
+				{
+					await _syncWorker.PerformSyncAsync();
+					using var httpClient = new System.Net.Http.HttpClient { Timeout = TimeSpan.FromSeconds(25) };
+					var res = await httpClient.PostAsync(AppConfig.ServerUrl + "/api/invoice/credit-note/" + sale.GlobalId, null);
+					if (res.IsSuccessStatusCode)
+					{
+						var jsonStr = await res.Content.ReadAsStringAsync();
+						using var doc = JsonDocument.Parse(jsonStr);
+						var root = doc.RootElement;
+						if (root.TryGetProperty("success", out var okProp) && okProp.GetBoolean())
+						{
+							var ncInfo = ParseFiscalTicketInfo(root);
+							if (!string.IsNullOrWhiteSpace(ncInfo.CAE))
+							{
+								SaveLocalCreditNoteInfo(sale.GlobalId, ncInfo);
+								string caeTexto = $"\nCAE: {ncInfo.CAE}\nVto CAE: {ncInfo.CAEExpiration}\n[Nota de Credito Autorizada ARCA]";
+								string ncTicket = GenerateTicketText(sale, caeTexto, ncInfo);
+								PrintTicket(ncTicket, configuredPrinter, 1, ncInfo.QrUrl, true);
+								MessageBox.Show($"Venta anulada y Nota de Crédito emitida e impresa:\n{ncInfo.InvoiceType} N° {ncInfo.VoucherNumber}\nCAE: {ncInfo.CAE}", "Nota de Crédito ARCA", MessageBoxButtons.OK, MessageBoxIcon.Information);
+								return;
+							}
+						}
+						else
+						{
+							string errMsg = root.TryGetProperty("message", out var mProp) ? (mProp.GetString() ?? "") : "";
+							MessageBox.Show($"Venta anulada localmente, pero ARCA no pudo emitir la Nota de Crédito ahora:\n{errMsg}\n\nEl servidor reintentará automáticamente o puede emitirla desde Gestión Web.", "Nota de Crédito Pendiente", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+							return;
+						}
+					}
+				}
+				catch
+				{
+					MessageBox.Show("Venta anulada localmente.\nNo hubo conexión con el servidor: la Nota de Crédito se emitirá automáticamente ante ARCA al restablecerse la conexión.", "Anulación Offline", MessageBoxButtons.OK, MessageBoxIcon.Information);
+					return;
+				}
+			}
+
+			MessageBox.Show("Venta anulada correctamente.", "Éxito", MessageBoxButtons.OK, MessageBoxIcon.Information);
+		}
+		catch (Exception ex)
+		{
+			MessageBox.Show("Error al anular venta: " + ex.Message, "Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+		}
+	}
+
 	public async Task ReprintSaleFromHistory(int localSaleId)
 	{
 		try
@@ -3156,6 +3869,25 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 
 			FiscalTicketInfo? fiscalInfo = LoadLocalFiscalTicketInfo(sale.GlobalId);
 
+			// Si está anulada y posee Nota de Crédito en caché, ofrecer reimprimir la NC o la Factura original
+			if (sale.IsCancelled)
+			{
+				var ncInfo = LoadLocalCreditNoteInfo(sale.GlobalId);
+				if (ncInfo != null && !string.IsNullOrWhiteSpace(ncInfo.CAE))
+				{
+					var ans = MessageBox.Show("Esta venta está anulada y posee Nota de Crédito ARCA.\n\n¿Reimprimir la NOTA DE CRÉDITO? (Sí = Nota de Crédito / No = Comprobante original)", "Reimprimir", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+					if (ans == DialogResult.Cancel) return;
+					if (ans == DialogResult.Yes)
+					{
+						string ncCaeText = $"\nCAE: {ncInfo.CAE}\nVto CAE: {ncInfo.CAEExpiration}\n[Nota de Credito Autorizada ARCA]\n*** COPIA / REIMPRESION ***";
+						string ncText = GenerateTicketText(sale, ncCaeText, ncInfo);
+						PrintTicket(ncText, configuredPrinter, 1, ncInfo.QrUrl, true);
+						ShowAutoCloseMessage("Nota de Crédito enviada a impresora.", "Reimpresión", 1200);
+						return;
+					}
+				}
+			}
+
 			// Si era factura ARCA pero se autorizó después (ej. por worker tras volver internet), intentar recuperar datos del servidor
 			if (fiscalInfo == null && sale.RequestElectronicInvoice)
 			{
@@ -3170,21 +3902,7 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 						var root = doc.RootElement;
 						if (root.TryGetProperty("success", out var okProp) && okProp.GetBoolean())
 						{
-							fiscalInfo = new FiscalTicketInfo
-							{
-								CAE = root.TryGetProperty("cae", out var caeProp) ? (caeProp.GetString() ?? "") : "",
-								CAEExpiration = root.TryGetProperty("caeExpiration", out var expProp) ? (expProp.GetString() ?? "") : "",
-								VoucherNumber = root.TryGetProperty("voucherNumber", out var vProp) ? (vProp.GetString() ?? "") : "",
-								InvoiceType = root.TryGetProperty("invoiceType", out var tProp) ? (tProp.GetString() ?? "") : "",
-								InvoiceTypeCode = root.TryGetProperty("invoiceTypeCode", out var tcProp) && tcProp.TryGetInt32(out int tc) ? tc : 0,
-								CustomerTaxCondition = root.TryGetProperty("customerTaxCondition", out var ctcProp) ? (ctcProp.GetString() ?? "Consumidor Final") : "Consumidor Final",
-								DocTypeCode = root.TryGetProperty("docTypeCode", out var dtProp) && dtProp.TryGetInt32(out int dt) ? dt : 99,
-								DocNumber = root.TryGetProperty("docNumber", out var dnProp) ? (dnProp.GetString() ?? "") : "",
-								NetAmount = root.TryGetProperty("netAmount", out var netProp) && netProp.TryGetDecimal(out decimal netVal) ? netVal : 0m,
-								VatAmount = root.TryGetProperty("vatAmount", out var vatProp) && vatProp.TryGetDecimal(out decimal vatVal) ? vatVal : 0m,
-								ExemptAmount = root.TryGetProperty("exemptAmount", out var exProp) && exProp.TryGetDecimal(out decimal exVal) ? exVal : 0m,
-								QrUrl = root.TryGetProperty("qrUrl", out var qrProp) ? (qrProp.GetString() ?? "") : ""
-							};
+							fiscalInfo = ParseFiscalTicketInfo(root);
 							SaveLocalFiscalTicketInfo(sale.GlobalId, fiscalInfo);
 						}
 					}
@@ -3207,19 +3925,31 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		}
 	}
 
+	private sealed class FiscalVatDetail
+	{
+		public int AfipId { get; set; }
+		public decimal Rate { get; set; }
+		public decimal BaseImp { get; set; }
+		public decimal Importe { get; set; }
+	}
+
 	private sealed class FiscalTicketInfo
 	{
 		public string CAE { get; set; } = "";
 		public string CAEExpiration { get; set; } = "";
+		public string IssueDate { get; set; } = "";
 		public string VoucherNumber { get; set; } = "";
 		public string InvoiceType { get; set; } = "";
 		public int InvoiceTypeCode { get; set; }
 		public string CustomerTaxCondition { get; set; } = "Consumidor Final";
+		public int CondicionIVAReceptorId { get; set; } = 5;
 		public int DocTypeCode { get; set; } = 99;
 		public string DocNumber { get; set; } = "";
 		public decimal NetAmount { get; set; }
 		public decimal VatAmount { get; set; }
 		public decimal ExemptAmount { get; set; }
+		public List<FiscalVatDetail> VatDetails { get; set; } = new();
+		public string AssociatedVoucher { get; set; } = "";
 		public string QrUrl { get; set; } = "";
 	}
 
@@ -3301,10 +4031,17 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 		}
 		sb.AppendLine(CenterTicketText(docTitle, ticketWidth));
 		sb.AppendLine(sepDouble);
-		sb.AppendLine($"Fecha:   {sale.Date:dd/MM/yyyy HH:mm}");
+		string displayDate = (isFiscal && !string.IsNullOrWhiteSpace(fiscalInfo!.IssueDate))
+			? fiscalInfo.IssueDate
+			: sale.Date.ToString("dd/MM/yyyy HH:mm");
+		sb.AppendLine($"Fecha:   {displayDate}");
 		if (isFiscal)
 		{
 			sb.AppendLine($"Comp.:   {fiscalInfo!.VoucherNumber}");
+			if (!string.IsNullOrWhiteSpace(fiscalInfo.AssociatedVoucher))
+			{
+				sb.AppendLine($"C.Asoc.: {fiscalInfo.AssociatedVoucher}");
+			}
 		}
 		else
 		{
@@ -3383,18 +4120,41 @@ System.Convert.ToDecimal(item.Cells["Price"].Value) == price && rowIsEdited == i
 				sb.AppendLine(FormatTicketLine("DESC. PAGO:", $"-${sale.PaymentDiscountAmount:N2}", ticketWidth));
 			}
 		}
-		if (isFiscal && fiscalInfo!.InvoiceTypeCode == 1)
+		bool isTypeA = isFiscal && (fiscalInfo!.InvoiceTypeCode == 1 || fiscalInfo.InvoiceTypeCode == 3);
+		bool isTypeB = isFiscal && (fiscalInfo!.InvoiceTypeCode == 6 || fiscalInfo.InvoiceTypeCode == 8);
+		if (isTypeA)
 		{
-			// Factura A: discriminación obligatoria de Neto e IVA
-			sb.AppendLine(FormatTicketLine("SUBTOTAL NETO:", $"${fiscalInfo.NetAmount:N2}", ticketWidth));
+			// Factura A / NC A: discriminación obligatoria de Neto e IVA por alícuota
+			sb.AppendLine(FormatTicketLine("SUBTOTAL NETO:", $"${fiscalInfo!.NetAmount:N2}", ticketWidth));
 			if (fiscalInfo.ExemptAmount > 0m)
 			{
 				sb.AppendLine(FormatTicketLine("EXENTO:", $"${fiscalInfo.ExemptAmount:N2}", ticketWidth));
 			}
-			sb.AppendLine(FormatTicketLine("IVA:", $"${fiscalInfo.VatAmount:N2}", ticketWidth));
+			if (fiscalInfo.VatDetails != null && fiscalInfo.VatDetails.Count > 0)
+			{
+				foreach (var vd in fiscalInfo.VatDetails.OrderByDescending(v => v.Rate))
+				{
+					string rateLabel = vd.Rate % 1 == 0 ? vd.Rate.ToString("0") : vd.Rate.ToString("0.##");
+					sb.AppendLine(FormatTicketLine($"IVA {rateLabel}%:", $"${vd.Importe:N2}", ticketWidth));
+				}
+			}
+			else
+			{
+				sb.AppendLine(FormatTicketLine("IVA:", $"${fiscalInfo.VatAmount:N2}", ticketWidth));
+			}
 		}
 		sb.AppendLine(FormatTicketLine("TOTAL DE COMPRA:", $"${sale.TotalAmount:N2}", ticketWidth));
-		if (isFiscal && fiscalInfo!.InvoiceTypeCode == 6 && fiscalInfo.VatAmount > 0m)
+		if (isTypeA && fiscalInfo!.CondicionIVAReceptorId == 6)
+		{
+			// Ley 27.618 / RG 5003 - Factura A emitida a Responsable Monotributo
+			sb.AppendLine(sepSingle);
+			sb.AppendLine("El credito fiscal discriminado");
+			sb.AppendLine("en el presente comprobante solo");
+			sb.AppendLine("podra ser computado a efectos");
+			sb.AppendLine("del Reg. de Sostenimiento e");
+			sb.AppendLine("Inclusion Fiscal (Ley 27.618).");
+		}
+		if (isTypeB && fiscalInfo!.VatAmount > 0m)
 		{
 			// RG 5614 - Régimen de Transparencia Fiscal al Consumidor (Ley 27.743)
 			sb.AppendLine(sepSingle);

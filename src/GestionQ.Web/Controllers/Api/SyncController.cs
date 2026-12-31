@@ -170,17 +170,34 @@ namespace GestionQ.Web.Controllers.Api
             var customers = new List<CustomerSyncDto>();
             if (pos.SyncCustomers)
             {
-                customers = await _context.Customers.AsNoTracking().Select(c => new CustomerSyncDto
-                {
-                    Id = c.Id,
-                    Name = c.Name,
-                    Email = c.Email,
-                    Phone = c.Phone,
-                    Dni = c.Dni,
-                    Cuit = c.Cuit,
-                    IsActive = c.IsActive
-                }).ToListAsync();
+                customers = await _context.Customers
+                    .Include(c => c.TaxCondition)
+                    .AsNoTracking()
+                    .Select(c => new CustomerSyncDto
+                    {
+                        Id = c.Id,
+                        Name = c.Name,
+                        Email = c.Email,
+                        Phone = c.Phone,
+                        Dni = c.Dni,
+                        Cuit = c.Cuit,
+                        TaxConditionId = c.TaxConditionId,
+                        TaxConditionName = c.TaxCondition != null ? c.TaxCondition.Name : null,
+                        Address = c.Address,
+                        Locality = c.Locality,
+                        IsActive = c.IsActive
+                    }).ToListAsync();
             }
+
+            var taxConditions = await _context.TaxConditions
+                .AsNoTracking()
+                .Where(t => t.IsActive)
+                .OrderBy(t => t.Id)
+                .Select(t => new TaxConditionSyncDto
+                {
+                    Id = t.Id,
+                    Name = t.Name
+                }).ToListAsync();
 
             var departments = await _context.Departments.AsNoTracking().Select(d => new DepartmentSyncDto
             {
@@ -339,8 +356,10 @@ namespace GestionQ.Web.Controllers.Api
                 CompanyInfo = companyInfo,
                 ActivePromotions = activePromosResult,
                 Users = posUsers,
+                TaxConditions = taxConditions,
                 PosNumber = pos.PosNumber,
                 PosName = pos.Name,
+                PrintCopies = pos.PrintCopies > 0 ? pos.PrintCopies : 1,
                 BranchId = branch?.Id ?? branchId,
                 BranchCode = branch?.Code,
                 BranchName = branch?.Name
@@ -431,25 +450,63 @@ namespace GestionQ.Web.Controllers.Api
                 await _context.SaveChangesAsync();
             }
 
-            // Process New Customers
+            // Process New or Updated Customers from POS
+            var allServerTaxConditions = await _context.TaxConditions.AsNoTracking().Where(t => t.IsActive).ToListAsync();
+            var validTaxConditionIds = new HashSet<int>(allServerTaxConditions.Select(t => t.Id));
             foreach (var custDto in request.NewCustomers)
             {
-                if (string.IsNullOrWhiteSpace(custDto.Dni) && string.IsNullOrWhiteSpace(custDto.Cuit)) continue;
-                
-                var exists = await _context.Customers.AnyAsync(c =>
-                    (!string.IsNullOrWhiteSpace(custDto.Dni) && c.Dni == custDto.Dni)
-                    || (!string.IsNullOrWhiteSpace(custDto.Cuit) && c.Cuit == custDto.Cuit));
-                if (!exists)
+                string cleanDni = new string((custDto.Dni ?? string.Empty).Where(char.IsDigit).ToArray());
+                string cleanCuit = new string((custDto.Cuit ?? string.Empty).Where(char.IsDigit).ToArray());
+                if (string.IsNullOrWhiteSpace(cleanCuit) && cleanDni.Length == 11)
+                {
+                    cleanCuit = cleanDni;
+                    cleanDni = string.Empty;
+                }
+                if (string.IsNullOrWhiteSpace(cleanDni) && string.IsNullOrWhiteSpace(cleanCuit)) continue;
+
+                int? resolvedTaxCondId = (custDto.TaxConditionId.HasValue && validTaxConditionIds.Contains(custDto.TaxConditionId.Value))
+                    ? custDto.TaxConditionId.Value
+                    : null;
+                if (!resolvedTaxCondId.HasValue && !string.IsNullOrWhiteSpace(custDto.TaxConditionName))
+                {
+                    string targetName = custDto.TaxConditionName.ToLower();
+                    resolvedTaxCondId = allServerTaxConditions.FirstOrDefault(t =>
+                        t.Name.ToLower().Contains(targetName) ||
+                        (targetName.Contains("inscripto") && t.Name.ToLower().Contains("inscripto")) ||
+                        (targetName.Contains("monotribut") && t.Name.ToLower().Contains("monotribut")) ||
+                        (targetName.Contains("exento") && t.Name.ToLower().Contains("exento")) ||
+                        (targetName.Contains("final") && t.Name.ToLower().Contains("final")))?.Id;
+                }
+
+                var existingCust = await _context.Customers.FirstOrDefaultAsync(c =>
+                    (!string.IsNullOrWhiteSpace(cleanCuit) && (c.Cuit == cleanCuit || c.Dni == cleanCuit))
+                    || (!string.IsNullOrWhiteSpace(cleanDni) && (c.Dni == cleanDni || c.Cuit == cleanDni)));
+
+                if (existingCust == null)
                 {
                     _context.Customers.Add(new Customer
                     {
                         Name = custDto.Name,
-                        Dni = custDto.Dni,
+                        Dni = string.IsNullOrWhiteSpace(cleanDni) ? null : cleanDni,
+                        Cuit = string.IsNullOrWhiteSpace(cleanCuit) ? null : cleanCuit,
                         Email = custDto.Email,
                         Phone = custDto.Phone,
-                        Cuit = custDto.Cuit,
+                        Address = custDto.Address,
+                        Locality = custDto.Locality,
+                        TaxConditionId = resolvedTaxCondId,
                         IsActive = true
                     });
+                }
+                else
+                {
+                    if (!string.IsNullOrWhiteSpace(custDto.Name)) existingCust.Name = custDto.Name;
+                    if (!string.IsNullOrWhiteSpace(cleanCuit)) existingCust.Cuit = cleanCuit;
+                    if (!string.IsNullOrWhiteSpace(cleanDni)) existingCust.Dni = cleanDni;
+                    if (!string.IsNullOrWhiteSpace(custDto.Email)) existingCust.Email = custDto.Email;
+                    if (!string.IsNullOrWhiteSpace(custDto.Phone)) existingCust.Phone = custDto.Phone;
+                    if (!string.IsNullOrWhiteSpace(custDto.Address)) existingCust.Address = custDto.Address;
+                    if (!string.IsNullOrWhiteSpace(custDto.Locality)) existingCust.Locality = custDto.Locality;
+                    if (resolvedTaxCondId.HasValue) existingCust.TaxConditionId = resolvedTaxCondId;
                 }
             }
             await _context.SaveChangesAsync(); // Save so we can get IDs for sales
@@ -476,11 +533,33 @@ namespace GestionQ.Web.Controllers.Api
                     .FirstOrDefaultAsync(s => s.GlobalId == saleDto.GlobalId);
                 if (existingSale != null)
                 {
+                    bool saleUpdated = false;
+                    if (!existingSale.IsCancelled && !saleDto.IsCancelled)
+                    {
+                        if (saleDto.RequestElectronicInvoice && !existingSale.RequestElectronicInvoice)
+                        {
+                            existingSale.RequestElectronicInvoice = true;
+                            saleUpdated = true;
+                        }
+                        if (!string.IsNullOrWhiteSpace(saleDto.CustomerDni))
+                        {
+                            string cleanCustDoc = new string(saleDto.CustomerDni.Where(char.IsDigit).ToArray());
+                            var matchedCust = await _context.Customers.FirstOrDefaultAsync(c =>
+                                c.Cuit == saleDto.CustomerDni || c.Dni == saleDto.CustomerDni ||
+                                (!string.IsNullOrEmpty(cleanCustDoc) && (c.Cuit == cleanCustDoc || c.Dni == cleanCustDoc)));
+                            if (matchedCust != null && existingSale.CustomerId != matchedCust.Id)
+                            {
+                                existingSale.CustomerId = matchedCust.Id;
+                                saleUpdated = true;
+                            }
+                        }
+                    }
+
                     if (saleDto.IsCancelled && !existingSale.IsCancelled)
                     {
                         existingSale.IsCancelled = true;
                         existingSale.CancellationDate = saleDto.CancellationDate ?? DateTime.Now;
-                        _context.Sales.Update(existingSale);
+                        saleUpdated = true;
                         if (existingSale.ElectronicInvoice != null)
                         {
                             cancelledSaleIdsForNc.Add(existingSale.Id);
@@ -503,6 +582,11 @@ namespace GestionQ.Web.Controllers.Api
                                     saveChanges: false);
                             }
                         }
+                    }
+
+                    if (saleUpdated)
+                    {
+                        _context.Sales.Update(existingSale);
                     }
                     continue;
                 }

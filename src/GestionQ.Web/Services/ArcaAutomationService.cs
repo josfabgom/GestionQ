@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using GestionQ.Domain.Entities;
@@ -17,15 +18,19 @@ namespace GestionQ.Web.Services
         public string Message { get; set; } = string.Empty;
         public string CAE { get; set; } = string.Empty;
         public string CAEExpiration { get; set; } = string.Empty;
+        public string IssueDate { get; set; } = string.Empty;
         public string VoucherNumber { get; set; } = string.Empty;
         public string InvoiceType { get; set; } = string.Empty;
         public int InvoiceTypeCode { get; set; }
         public string CustomerTaxCondition { get; set; } = "Consumidor Final";
+        public int CondicionIVAReceptorId { get; set; } = 5;
         public int DocTypeCode { get; set; } = 99;
         public string DocNumber { get; set; } = string.Empty;
         public decimal NetAmount { get; set; }
         public decimal VatAmount { get; set; }
         public decimal ExemptAmount { get; set; }
+        public List<ElectronicInvoiceVatDetail> VatDetails { get; set; } = new();
+        public string AssociatedVoucher { get; set; } = string.Empty;
         public string QrUrl { get; set; } = string.Empty;
         public int? InvoiceId { get; set; }
     }
@@ -34,6 +39,7 @@ namespace GestionQ.Web.Services
     {
         Task<ArcaAutoInvoiceResult> EnsureInvoiceForSaleAsync(int saleId);
         Task<(bool Success, string Message)> EmitCreditNoteForCancelledSaleAsync(int saleId);
+        Task<ArcaAutoInvoiceResult> EmitCreditNoteDetailedForCancelledSaleAsync(int saleId);
         void QueueAutoEmailIfEnabled(int invoiceId, string? customerEmail);
     }
 
@@ -79,51 +85,8 @@ namespace GestionQ.Web.Services
                 || string.Equals(status, "Aprobado", StringComparison.OrdinalIgnoreCase);
         }
 
-        public async Task<ArcaAutoInvoiceResult> EnsureInvoiceForSaleAsync(int saleId)
+        private static (decimal NetAmount, decimal VatAmount, decimal ExemptAmount, decimal TargetTotal, List<ElectronicInvoiceVatDetail> VatDetails) BuildSaleVatBreakdown(Sale sale)
         {
-            var sale = await _context.Sales
-                .Include(s => s.ElectronicInvoice)
-                .Include(s => s.Customer)
-                    .ThenInclude(c => c!.TaxCondition)
-                .Include(s => s.PointOfSale)
-                .Include(s => s.Items)
-                    .ThenInclude(si => si.Product)
-                        .ThenInclude(p => p!.VatRate)
-                .FirstOrDefaultAsync(s => s.Id == saleId);
-
-            if (sale == null)
-            {
-                return new ArcaAutoInvoiceResult { Success = false, Message = "La venta especificada no existe." };
-            }
-
-            if (sale.ElectronicInvoice != null && IsApprovedStatus(sale.ElectronicInvoice.Status))
-            {
-                var existingType = string.IsNullOrWhiteSpace(sale.ElectronicInvoice.InvoiceTypeDesc)
-                    ? GetInvoiceTypeDesc(sale.ElectronicInvoice.InvoiceTypeCode)
-                    : sale.ElectronicInvoice.InvoiceTypeDesc;
-                var qrUrl = await _invoicingService.BuildQrUrlAsync(sale.ElectronicInvoice);
-
-                return new ArcaAutoInvoiceResult
-                {
-                    Success = true,
-                    Message = "Esta venta ya posee una factura electrónica autorizada.",
-                    CAE = sale.ElectronicInvoice.CAE,
-                    CAEExpiration = sale.ElectronicInvoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
-                    VoucherNumber = sale.ElectronicInvoice.FormattedVoucherNumber,
-                    InvoiceType = existingType,
-                    InvoiceTypeCode = sale.ElectronicInvoice.InvoiceTypeCode,
-                    CustomerTaxCondition = string.IsNullOrWhiteSpace(sale.ElectronicInvoice.CustomerTaxCondition) ? "Consumidor Final" : sale.ElectronicInvoice.CustomerTaxCondition,
-                    DocTypeCode = sale.ElectronicInvoice.DocTypeCode,
-                    DocNumber = sale.ElectronicInvoice.DocNumber ?? string.Empty,
-                    NetAmount = sale.ElectronicInvoice.NetAmount,
-                    VatAmount = sale.ElectronicInvoice.VatAmount,
-                    ExemptAmount = sale.ElectronicInvoice.ExemptAmount,
-                    QrUrl = qrUrl,
-                    InvoiceId = sale.ElectronicInvoice.Id
-                };
-            }
-
-            // Agrupar importes brutos por alícuota AFIP válida para cumplir estrictamente AlicIva
             var grossByAfipRate = new Dictionary<(int AfipId, decimal Rate), decimal>();
             decimal exemptGross = 0m;
 
@@ -138,8 +101,7 @@ namespace GestionQ.Web.Services
                     (8, 5.0m),
                     (9, 2.5m)
                 };
-                var closest = known.OrderBy(k => Math.Abs(k.r - ratePercent)).First();
-                return closest;
+                return known.OrderBy(k => Math.Abs(k.r - ratePercent)).First();
             }
 
             foreach (var item in sale.Items)
@@ -187,7 +149,6 @@ namespace GestionQ.Web.Services
             decimal netAmount = Math.Round(vatDetails.Sum(v => v.BaseImp), 2);
             decimal vatAmount = Math.Round(vatDetails.Sum(v => v.Importe), 2);
 
-            // Ajustar diferencia de centavos por redondeo entre buckets para que ImpTotal == ImpNeto + ImpIVA + ImpOpEx
             decimal sumCheck = Math.Round(netAmount + vatAmount + exemptAmount, 2);
             decimal diff = Math.Round(targetTotal - sumCheck, 2);
             if (diff != 0m)
@@ -208,13 +169,102 @@ namespace GestionQ.Web.Services
             }
             targetTotal = Math.Round(netAmount + vatAmount + exemptAmount, 2);
 
+            return (netAmount, vatAmount, exemptAmount, targetTotal, vatDetails);
+        }
+
+        private static bool IsTransientArcaError(string errors)
+        {
+            if (string.IsNullOrWhiteSpace(errors)) return true;
+            return errors.Contains("ORA-01034", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("ORA-27101", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("ServiceUnavailable", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("BadGateway", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("GatewayTimeout", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("Error de conexión", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("Error interno de comunicación", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("timed out", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("timeout", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("alreadyAuthenticated", StringComparison.OrdinalIgnoreCase)
+                || errors.Contains("ya posee un TA", StringComparison.OrdinalIgnoreCase);
+        }
+
+        public async Task<ArcaAutoInvoiceResult> EnsureInvoiceForSaleAsync(int saleId)
+        {
+            var sale = await _context.Sales
+                .Include(s => s.ElectronicInvoice)
+                .Include(s => s.Customer)
+                    .ThenInclude(c => c!.TaxCondition)
+                .Include(s => s.PointOfSale)
+                .Include(s => s.Items)
+                    .ThenInclude(si => si.Product)
+                        .ThenInclude(p => p!.VatRate)
+                .FirstOrDefaultAsync(s => s.Id == saleId);
+
+            if (sale == null)
+            {
+                return new ArcaAutoInvoiceResult { Success = false, Message = "La venta especificada no existe." };
+            }
+
+            var breakdown = BuildSaleVatBreakdown(sale);
+
+            if (sale.ElectronicInvoice != null && IsApprovedStatus(sale.ElectronicInvoice.Status))
+            {
+                var existingType = string.IsNullOrWhiteSpace(sale.ElectronicInvoice.InvoiceTypeDesc)
+                    ? GetInvoiceTypeDesc(sale.ElectronicInvoice.InvoiceTypeCode)
+                    : sale.ElectronicInvoice.InvoiceTypeDesc;
+                var qrUrl = await _invoicingService.BuildQrUrlAsync(sale.ElectronicInvoice);
+
+                return new ArcaAutoInvoiceResult
+                {
+                    Success = true,
+                    Message = "Esta venta ya posee una factura electrónica autorizada.",
+                    CAE = sale.ElectronicInvoice.CAE,
+                    CAEExpiration = sale.ElectronicInvoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
+                    IssueDate = sale.ElectronicInvoice.IssueDate.ToString("dd/MM/yyyy HH:mm"),
+                    VoucherNumber = sale.ElectronicInvoice.FormattedVoucherNumber,
+                    InvoiceType = existingType,
+                    InvoiceTypeCode = sale.ElectronicInvoice.InvoiceTypeCode,
+                    CustomerTaxCondition = string.IsNullOrWhiteSpace(sale.ElectronicInvoice.CustomerTaxCondition) ? "Consumidor Final" : sale.ElectronicInvoice.CustomerTaxCondition,
+                    CondicionIVAReceptorId = sale.ElectronicInvoice.CondicionIVAReceptorId > 0 ? sale.ElectronicInvoice.CondicionIVAReceptorId : 5,
+                    DocTypeCode = sale.ElectronicInvoice.DocTypeCode,
+                    DocNumber = sale.ElectronicInvoice.DocNumber ?? string.Empty,
+                    NetAmount = sale.ElectronicInvoice.NetAmount,
+                    VatAmount = sale.ElectronicInvoice.VatAmount,
+                    ExemptAmount = sale.ElectronicInvoice.ExemptAmount,
+                    VatDetails = breakdown.VatDetails,
+                    QrUrl = qrUrl,
+                    InvoiceId = sale.ElectronicInvoice.Id
+                };
+            }
+
+            decimal netAmount = breakdown.NetAmount;
+            decimal vatAmount = breakdown.VatAmount;
+            decimal exemptAmount = breakdown.ExemptAmount;
+            decimal targetTotal = breakdown.TargetTotal;
+            var vatDetails = breakdown.VatDetails;
+
             int defaultInvoiceTypeCode = 6; // Factura B
             int defaultCondicionIvaReceptor = 5; // Consumidor Final
-            string customerCuit = sale.Customer?.Cuit ?? string.Empty;
-            string customerDni = sale.Customer?.Dni ?? string.Empty;
-            int docTypeCode = 99;
+            string customerCuit = new string((sale.Customer?.Cuit ?? string.Empty).Where(char.IsDigit).ToArray());
+            string customerDni = new string((sale.Customer?.Dni ?? string.Empty).Where(char.IsDigit).ToArray());
 
-            if (!string.IsNullOrWhiteSpace(customerCuit))
+            // Compatibilidad retroactiva: si un cliente creado previamente en POS guardó un CUIT de 11 dígitos en Dni
+            if (string.IsNullOrWhiteSpace(customerCuit) && customerDni.Length == 11)
+            {
+                customerCuit = customerDni;
+                customerDni = string.Empty;
+            }
+
+            int docTypeCode = 99;
+            if (customerCuit.Length == 11)
+            {
+                docTypeCode = 80; // CUIT
+            }
+            else if (customerDni.Length >= 7 && customerDni.Length <= 8)
+            {
+                docTypeCode = 96; // DNI
+            }
+            else if (!string.IsNullOrWhiteSpace(customerCuit))
             {
                 docTypeCode = 80;
             }
@@ -245,18 +295,19 @@ namespace GestionQ.Web.Services
                     var taxConditionName = sale.Customer.TaxCondition.Name.ToLower();
                     if (taxConditionName.Contains("inscripto"))
                     {
-                        defaultInvoiceTypeCode = 1;
-                        defaultCondicionIvaReceptor = 1;
+                        defaultInvoiceTypeCode = 1; // Factura A
+                        defaultCondicionIvaReceptor = 1; // Responsable Inscripto
                     }
                     else if (taxConditionName.Contains("monotributo") || taxConditionName.Contains("monotributista"))
                     {
-                        defaultInvoiceTypeCode = 6;
-                        defaultCondicionIvaReceptor = 6;
+                        // Ley 27.618 / RG 5003: Responsable Inscripto emite Factura A a Responsable Monotributo
+                        defaultInvoiceTypeCode = 1; // Factura A
+                        defaultCondicionIvaReceptor = 6; // Responsable Monotributo
                     }
                     else if (taxConditionName.Contains("exento"))
                     {
-                        defaultInvoiceTypeCode = 6;
-                        defaultCondicionIvaReceptor = 4;
+                        defaultInvoiceTypeCode = 6; // Factura B
+                        defaultCondicionIvaReceptor = 4; // IVA Sujeto Exento
                     }
                 }
             }
@@ -292,6 +343,13 @@ namespace GestionQ.Web.Services
                 CanMisMonExt = false,
                 CondicionIVAReceptorId = defaultCondicionIvaReceptor
             };
+
+            if (defaultInvoiceTypeCode == 1 && (docTypeCode != 80 || customerCuit.Length != 11))
+            {
+                string cuitErr = "Para emitir Factura A es obligatorio que el cliente tenga un CUIT válido de 11 dígitos.";
+                await PersistFailedInvoiceAsync(sale, request, "Rejected", cuitErr);
+                return new ArcaAutoInvoiceResult { Success = false, Message = cuitErr };
+            }
 
             var serviceResponse = await _invoicingService.RequestCAEAsync(request);
 
@@ -349,30 +407,35 @@ namespace GestionQ.Web.Services
                     Message = $"Factura {invoice.InvoiceTypeDesc} N° {invoice.FormattedVoucherNumber} autorizada con éxito.",
                     CAE = invoice.CAE,
                     CAEExpiration = invoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
+                    IssueDate = invoice.IssueDate.ToString("dd/MM/yyyy HH:mm"),
                     VoucherNumber = invoice.FormattedVoucherNumber,
                     InvoiceType = invoice.InvoiceTypeDesc,
                     InvoiceTypeCode = invoice.InvoiceTypeCode,
                     CustomerTaxCondition = string.IsNullOrWhiteSpace(invoice.CustomerTaxCondition) ? "Consumidor Final" : invoice.CustomerTaxCondition,
+                    CondicionIVAReceptorId = invoice.CondicionIVAReceptorId,
                     DocTypeCode = invoice.DocTypeCode,
                     DocNumber = invoice.DocNumber ?? string.Empty,
                     NetAmount = invoice.NetAmount,
                     VatAmount = invoice.VatAmount,
                     ExemptAmount = invoice.ExemptAmount,
+                    VatDetails = vatDetails,
                     QrUrl = qrUrl,
                     InvoiceId = invoice.Id
                 };
             }
 
             var errors = string.Join("; ", serviceResponse.Errors);
-            if (errors.Contains("ORA-01034") || errors.Contains("ORA-27101") || errors.Contains("ServiceUnavailable") || errors.Contains("BadGateway") || errors.Contains("GatewayTimeout"))
+            if (IsTransientArcaError(errors))
             {
+                await PersistFailedInvoiceAsync(sale, request, "PendingRetry", errors);
                 return new ArcaAutoInvoiceResult
                 {
                     Success = false,
-                    Message = "No se puede conectar con ARCA. Sus servidores están experimentando problemas técnicos. Por favor, intente facturar más tarde."
+                    Message = "No se puede conectar con ARCA. Sus servidores están experimentando problemas técnicos. Se reintentará automáticamente."
                 };
             }
 
+            await PersistFailedInvoiceAsync(sale, request, "Rejected", errors);
             return new ArcaAutoInvoiceResult
             {
                 Success = false,
@@ -380,27 +443,102 @@ namespace GestionQ.Web.Services
             };
         }
 
+        private async Task PersistFailedInvoiceAsync(Sale sale, ElectronicInvoiceRequest request, string status, string errorMessage)
+        {
+            try
+            {
+                var invoice = sale.ElectronicInvoice ?? new ElectronicInvoice { SaleId = sale.Id };
+                invoice.PointOfSaleId = request.PointOfSaleId;
+                invoice.PointOfSaleNumber = request.PointOfSaleNumber;
+                invoice.InvoiceTypeCode = request.InvoiceTypeCode;
+                invoice.InvoiceTypeDesc = GetInvoiceTypeDesc(request.InvoiceTypeCode);
+                invoice.InvoiceNumber = 0;
+                invoice.IssueDate = DateTime.Now;
+                invoice.ConceptCode = request.ConceptCode;
+                invoice.DocTypeCode = request.DocTypeCode;
+                invoice.DocNumber = request.DocNumber;
+                invoice.CustomerName = request.CustomerName;
+                invoice.CustomerTaxCondition = request.CustomerTaxCondition;
+                invoice.NetAmount = request.NetAmount;
+                invoice.VatAmount = request.VatAmount;
+                invoice.ExemptAmount = request.ExemptAmount;
+                invoice.TotalAmount = request.TotalAmount;
+                invoice.CAE = string.Empty;
+                invoice.CAEExpirationDate = DateTime.Now;
+                invoice.Status = status;
+                invoice.ErrorMessage = errorMessage;
+                invoice.CanMisMonExt = request.CanMisMonExt;
+                invoice.CondicionIVAReceptorId = request.CondicionIVAReceptorId;
+
+                if (sale.ElectronicInvoice == null)
+                {
+                    _context.ElectronicInvoices.Add(invoice);
+                    sale.ElectronicInvoice = invoice;
+                }
+
+                await _context.SaveChangesAsync();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "No se pudo persistir el estado {Status} de la factura para venta #{SaleId}", status, sale.Id);
+            }
+        }
+
         public async Task<(bool Success, string Message)> EmitCreditNoteForCancelledSaleAsync(int saleId)
+        {
+            var res = await EmitCreditNoteDetailedForCancelledSaleAsync(saleId);
+            return (res.Success, res.Message);
+        }
+
+        public async Task<ArcaAutoInvoiceResult> EmitCreditNoteDetailedForCancelledSaleAsync(int saleId)
         {
             var sale = await _context.Sales
                 .Include(s => s.ElectronicInvoice)
                 .Include(s => s.PointOfSale)
+                .Include(s => s.Items)
+                    .ThenInclude(si => si.Product)
+                        .ThenInclude(p => p!.VatRate)
                 .FirstOrDefaultAsync(s => s.Id == saleId);
 
             if (sale == null || sale.ElectronicInvoice == null || !IsApprovedStatus(sale.ElectronicInvoice.Status))
             {
-                return (true, "La venta no posee factura electrónica aprobada.");
+                return new ArcaAutoInvoiceResult { Success = true, Message = "La venta no posee factura electrónica aprobada." };
             }
 
+            var breakdown = BuildSaleVatBreakdown(sale);
+            string origVoucher = sale.ElectronicInvoice.FormattedVoucherNumber;
             string ncMarker = $"Nota de Crédito para Venta #{sale.FormattedTicketNumber}";
-            bool alreadyHasNc = await _context.ElectronicInvoices.AnyAsync(e =>
-                (e.InvoiceTypeCode == 3 || e.InvoiceTypeCode == 8 || e.InvoiceTypeCode == 13)
-                && e.ErrorMessage == ncMarker
-                && (e.Status == "Approved" || e.Status == "Aprobado"));
+            var existingNc = await _context.ElectronicInvoices
+                .FirstOrDefaultAsync(e =>
+                    (e.InvoiceTypeCode == 3 || e.InvoiceTypeCode == 8 || e.InvoiceTypeCode == 13)
+                    && e.ErrorMessage == ncMarker
+                    && (e.Status == "Approved" || e.Status == "Aprobado"));
 
-            if (alreadyHasNc)
+            if (existingNc != null)
             {
-                return (true, "La Nota de Crédito ya fue emitida previamente.");
+                var existingQr = await _invoicingService.BuildQrUrlAsync(existingNc);
+                return new ArcaAutoInvoiceResult
+                {
+                    Success = true,
+                    Message = $"Nota de Crédito {existingNc.FormattedVoucherNumber} ya fue emitida previamente.",
+                    CAE = existingNc.CAE,
+                    CAEExpiration = existingNc.CAEExpirationDate.ToString("dd/MM/yyyy"),
+                    IssueDate = existingNc.IssueDate.ToString("dd/MM/yyyy HH:mm"),
+                    VoucherNumber = existingNc.FormattedVoucherNumber,
+                    InvoiceType = string.IsNullOrWhiteSpace(existingNc.InvoiceTypeDesc) ? GetInvoiceTypeDesc(existingNc.InvoiceTypeCode) : existingNc.InvoiceTypeDesc,
+                    InvoiceTypeCode = existingNc.InvoiceTypeCode,
+                    CustomerTaxCondition = string.IsNullOrWhiteSpace(existingNc.CustomerTaxCondition) ? "Consumidor Final" : existingNc.CustomerTaxCondition,
+                    CondicionIVAReceptorId = existingNc.CondicionIVAReceptorId > 0 ? existingNc.CondicionIVAReceptorId : 5,
+                    DocTypeCode = existingNc.DocTypeCode,
+                    DocNumber = existingNc.DocNumber ?? string.Empty,
+                    NetAmount = existingNc.NetAmount,
+                    VatAmount = existingNc.VatAmount,
+                    ExemptAmount = existingNc.ExemptAmount,
+                    VatDetails = breakdown.VatDetails,
+                    AssociatedVoucher = origVoucher,
+                    QrUrl = existingQr,
+                    InvoiceId = existingNc.Id
+                };
             }
 
             int ncDocTypeCode = sale.ElectronicInvoice.InvoiceTypeCode switch
@@ -413,11 +551,13 @@ namespace GestionQ.Web.Services
 
             if (ncDocTypeCode == 0)
             {
-                return (false, "Tipo de comprobante original no soporta Nota de Crédito automática.");
+                return new ArcaAutoInvoiceResult { Success = false, Message = "Tipo de comprobante original no soporta Nota de Crédito automática." };
             }
 
             int posId = sale.PointOfSaleId ?? sale.ElectronicInvoice.PointOfSaleId;
-            int posNumber = sale.PointOfSale?.PosNumber ?? sale.ElectronicInvoice.PointOfSaleNumber;
+            int posNumber = sale.ElectronicInvoice.PointOfSaleNumber > 0
+                ? sale.ElectronicInvoice.PointOfSaleNumber
+                : (sale.PointOfSale?.PosNumber ?? 1);
 
             var invoiceRequest = new ElectronicInvoiceRequest
             {
@@ -433,8 +573,19 @@ namespace GestionQ.Web.Services
                 NetAmount = sale.ElectronicInvoice.NetAmount,
                 VatAmount = sale.ElectronicInvoice.VatAmount,
                 ExemptAmount = sale.ElectronicInvoice.ExemptAmount,
+                VatDetails = breakdown.VatDetails,
                 CondicionIVAReceptorId = sale.ElectronicInvoice.CondicionIVAReceptorId > 0 ? sale.ElectronicInvoice.CondicionIVAReceptorId : 5,
-                CanMisMonExt = sale.ElectronicInvoice.CanMisMonExt
+                CanMisMonExt = sale.ElectronicInvoice.CanMisMonExt,
+                AssociatedVouchers = new List<ElectronicInvoiceAssociatedVoucher>
+                {
+                    new ElectronicInvoiceAssociatedVoucher
+                    {
+                        TypeCode = sale.ElectronicInvoice.InvoiceTypeCode,
+                        PointOfSaleNumber = sale.ElectronicInvoice.PointOfSaleNumber,
+                        Number = sale.ElectronicInvoice.InvoiceNumber,
+                        Date = sale.ElectronicInvoice.IssueDate.ToString("yyyyMMdd")
+                    }
+                }
             };
 
             try
@@ -470,14 +621,43 @@ namespace GestionQ.Web.Services
                 _context.ElectronicInvoices.Add(ncInvoice);
                 await _context.SaveChangesAsync();
 
-                return afipResponse.Success
-                    ? (true, $"Nota de Crédito {ncInvoice.FormattedVoucherNumber} emitida correctamente.")
-                    : (false, ncInvoice.ErrorMessage ?? "Error al emitir Nota de Crédito en ARCA.");
+                if (afipResponse.Success)
+                {
+                    var qrUrl = await _invoicingService.BuildQrUrlAsync(ncInvoice);
+                    return new ArcaAutoInvoiceResult
+                    {
+                        Success = true,
+                        Message = $"Nota de Crédito {ncInvoice.FormattedVoucherNumber} emitida correctamente.",
+                        CAE = ncInvoice.CAE,
+                        CAEExpiration = ncInvoice.CAEExpirationDate.ToString("dd/MM/yyyy"),
+                        IssueDate = ncInvoice.IssueDate.ToString("dd/MM/yyyy HH:mm"),
+                        VoucherNumber = ncInvoice.FormattedVoucherNumber,
+                        InvoiceType = ncInvoice.InvoiceTypeDesc,
+                        InvoiceTypeCode = ncInvoice.InvoiceTypeCode,
+                        CustomerTaxCondition = string.IsNullOrWhiteSpace(ncInvoice.CustomerTaxCondition) ? "Consumidor Final" : ncInvoice.CustomerTaxCondition,
+                        CondicionIVAReceptorId = ncInvoice.CondicionIVAReceptorId,
+                        DocTypeCode = ncInvoice.DocTypeCode,
+                        DocNumber = ncInvoice.DocNumber ?? string.Empty,
+                        NetAmount = ncInvoice.NetAmount,
+                        VatAmount = ncInvoice.VatAmount,
+                        ExemptAmount = ncInvoice.ExemptAmount,
+                        VatDetails = breakdown.VatDetails,
+                        AssociatedVoucher = origVoucher,
+                        QrUrl = qrUrl,
+                        InvoiceId = ncInvoice.Id
+                    };
+                }
+
+                return new ArcaAutoInvoiceResult
+                {
+                    Success = false,
+                    Message = ncInvoice.ErrorMessage ?? "Error al emitir Nota de Crédito en ARCA."
+                };
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error al emitir Nota de Crédito automática para venta {SaleId}", saleId);
-                return (false, ex.Message);
+                return new ArcaAutoInvoiceResult { Success = false, Message = ex.Message };
             }
         }
 
@@ -505,6 +685,9 @@ namespace GestionQ.Web.Services
 
                     var invoice = await db.ElectronicInvoices
                         .Include(e => e.PointOfSale)
+                            .ThenInclude(p => p!.Branch)
+                        .Include(e => e.Sale)
+                            .ThenInclude(s => s!.Branch)
                         .Include(e => e.Sale)
                             .ThenInclude(s => s!.Items)
                                 .ThenInclude(si => si.Product)

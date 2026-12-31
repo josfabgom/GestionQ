@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -126,7 +126,7 @@ namespace GestionQ.Web.Controllers
                     }
                     else if (taxConditionName.Contains("monotributo") || taxConditionName.Contains("monotributista"))
                     {
-                        defaultInvoiceTypeCode = 6; // Factura B
+                        defaultInvoiceTypeCode = 1; // Factura A (Ley 27.618 / RG 5003)
                         defaultCondicionIvaReceptor = 6; // Responsable Monotributo
                     }
                     else if (taxConditionName.Contains("exento"))
@@ -864,7 +864,82 @@ namespace GestionQ.Web.Controllers
             if (sale == null) return Json(new { success = false, message = "Venta no encontrada" });
             return await QuickInvoice(sale.Id);
         }
-		public async Task<IActionResult> QuickInvoice(int saleId)
+
+        [HttpPost]
+        [AllowAnonymous]
+        [Route("api/invoice/credit-note/{globalId}")]
+        public async Task<IActionResult> CreditNoteByGlobalId([FromRoute] Guid globalId)
+        {
+            var sale = await _context.Sales.FirstOrDefaultAsync(s => s.GlobalId == globalId);
+            if (sale == null) return Json(new { success = false, message = "Venta no encontrada en el servidor." });
+
+            var arcaAutomation = HttpContext.RequestServices.GetRequiredService<GestionQ.Web.Services.IArcaAutomationService>();
+            var res = await arcaAutomation.EmitCreditNoteDetailedForCancelledSaleAsync(sale.Id);
+            if (res.Success)
+            {
+                return Json(new
+                {
+                    success = true,
+                    message = res.Message,
+                    cae = res.CAE,
+                    caeExpiration = res.CAEExpiration,
+                    issueDate = res.IssueDate,
+                    voucherNumber = res.VoucherNumber,
+                    invoiceType = res.InvoiceType,
+                    invoiceTypeCode = res.InvoiceTypeCode,
+                    customerTaxCondition = res.CustomerTaxCondition,
+                    condicionIvaReceptorId = res.CondicionIVAReceptorId,
+                    docTypeCode = res.DocTypeCode,
+                    docNumber = res.DocNumber,
+                    netAmount = res.NetAmount,
+                    vatAmount = res.VatAmount,
+                    exemptAmount = res.ExemptAmount,
+                    vatDetails = res.VatDetails.Select(v => new { afipId = v.AfipId, rate = v.Rate, baseImp = v.BaseImp, importe = v.Importe }),
+                    associatedVoucher = res.AssociatedVoucher,
+                    qrUrl = res.QrUrl
+                });
+            }
+            return Json(new { success = false, message = res.Message });
+        }
+
+        [HttpGet]
+        [AllowAnonymous]
+        [Route("api/arca/padron/{cuit}")]
+        public async Task<IActionResult> PosLookupCuit([FromRoute] string cuit)
+        {
+            var info = await _invoicingService.LookupCuitAsync(cuit);
+            if (!info.Success)
+            {
+                return Json(new { success = false, message = info.ErrorMessage ?? "No se pudo consultar el CUIT en ARCA." });
+            }
+
+            int? matchedTaxConditionId = null;
+            if (!string.IsNullOrWhiteSpace(info.TaxCondition))
+            {
+                var allConditions = await _context.TaxConditions.AsNoTracking().Where(t => t.IsActive).ToListAsync();
+                string target = info.TaxCondition.ToLower();
+                var matched = allConditions.FirstOrDefault(t =>
+                    t.Name.ToLower().Contains(target) ||
+                    (target.Contains("inscripto") && t.Name.ToLower().Contains("inscripto")) ||
+                    (target.Contains("monotribut") && t.Name.ToLower().Contains("monotribut")) ||
+                    (target.Contains("exento") && t.Name.ToLower().Contains("exento")) ||
+                    (target.Contains("final") && t.Name.ToLower().Contains("final")));
+                if (matched != null) matchedTaxConditionId = matched.Id;
+            }
+
+            return Json(new
+            {
+                success = true,
+                cuit = info.Cuit,
+                name = info.Name,
+                address = info.Address,
+                locality = info.Locality,
+                taxCondition = info.TaxCondition,
+                taxConditionId = matchedTaxConditionId
+            });
+        }
+
+        public async Task<IActionResult> QuickInvoice(int saleId)
         {
             var arcaAutomation = HttpContext.RequestServices.GetRequiredService<GestionQ.Web.Services.IArcaAutomationService>();
             var res = await arcaAutomation.EnsureInvoiceForSaleAsync(saleId);
@@ -876,15 +951,19 @@ namespace GestionQ.Web.Controllers
                     message = res.Message,
                     cae = res.CAE,
                     caeExpiration = res.CAEExpiration,
+                    issueDate = res.IssueDate,
                     voucherNumber = res.VoucherNumber,
                     invoiceType = res.InvoiceType,
                     invoiceTypeCode = res.InvoiceTypeCode,
                     customerTaxCondition = res.CustomerTaxCondition,
+                    condicionIvaReceptorId = res.CondicionIVAReceptorId,
                     docTypeCode = res.DocTypeCode,
                     docNumber = res.DocNumber,
                     netAmount = res.NetAmount,
                     vatAmount = res.VatAmount,
                     exemptAmount = res.ExemptAmount,
+                    vatDetails = res.VatDetails.Select(v => new { afipId = v.AfipId, rate = v.Rate, baseImp = v.BaseImp, importe = v.Importe }),
+                    associatedVoucher = res.AssociatedVoucher,
                     qrUrl = res.QrUrl
                 });
             }

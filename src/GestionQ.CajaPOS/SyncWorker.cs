@@ -97,11 +97,11 @@ namespace GestionQ.CajaPOS
                 {
                     PosIdentifier = this.PosIdentifier,
                     OfflineCashRegisters = unsyncedRegisters.Select(r => new OfflineCashRegisterSyncDto { GlobalId = r.GlobalId, UserId = r.UserId, OpeningDate = r.OpeningDate, ClosingDate = r.ClosingDate, InitialBalance = r.InitialBalance, FinalCashBalance = r.FinalCashBalance }).ToList(),
-                    NewCustomers = unsyncedCustomers.Select(c => new CustomerSyncDto { Dni = c.Dni, Name = c.Name, Email = c.Email, Phone = c.Phone, Cuit = c.Cuit }).ToList(),
+                    NewCustomers = unsyncedCustomers.Select(c => new CustomerSyncDto { Dni = c.Dni, Name = c.Name, Email = c.Email, Phone = c.Phone, Cuit = c.Cuit, TaxConditionId = c.TaxConditionId, Address = c.Address, Locality = c.Locality }).ToList(),
                     Sales = unsyncedSales.Select(s => {
                         var customer = s.CustomerId.HasValue ? db.Customers.Find(s.CustomerId.Value) : null;
                         var offlineReg = allOfflineRegisters.FirstOrDefault(r => r.Id == s.CashRegisterId);
-                        return new SaleSyncDto { GlobalId = s.GlobalId, PosTicketNumber = s.Id, Date = s.Date, TotalAmount = s.TotalAmount, SubTotal = s.SubTotal, DiscountAmount = s.DiscountAmount, PaymentDiscountAmount = s.PaymentDiscountAmount, UserId = s.UserId, CashRegisterId = offlineReg == null ? s.CashRegisterId : offlineReg.ServerCashRegisterId, OfflineCashRegisterGlobalId = offlineReg?.GlobalId, CustomerDni = !string.IsNullOrWhiteSpace(customer?.Dni) ? customer.Dni : customer?.Cuit, RequestElectronicInvoice = s.RequestElectronicInvoice, IsCancelled = s.IsCancelled, CancellationDate = s.CancellationDate, Items = s.Items.Select(i => new SaleItemSyncDto { ProductId = i.ProductId, PresentationId = i.PresentationId, Quantity = i.Quantity, UnitPrice = i.UnitPrice, DiscountAmount = i.DiscountAmount }).ToList(), Payments = s.Payments.Select(p => new SalePaymentSyncDto { PaymentMethodId = p.PaymentMethodId, Amount = p.Amount, TransactionReference = p.TransactionReference }).ToList() };
+                        return new SaleSyncDto { GlobalId = s.GlobalId, PosTicketNumber = s.Id, Date = s.Date, TotalAmount = s.TotalAmount, SubTotal = s.SubTotal, DiscountAmount = s.DiscountAmount, PaymentDiscountAmount = s.PaymentDiscountAmount, UserId = s.UserId, CashRegisterId = offlineReg == null ? s.CashRegisterId : offlineReg.ServerCashRegisterId, OfflineCashRegisterGlobalId = offlineReg?.GlobalId, CustomerDni = !string.IsNullOrWhiteSpace(customer?.Cuit) ? customer.Cuit : customer?.Dni, RequestElectronicInvoice = s.RequestElectronicInvoice, IsCancelled = s.IsCancelled, CancellationDate = s.CancellationDate, Items = s.Items.Select(i => new SaleItemSyncDto { ProductId = i.ProductId, PresentationId = i.PresentationId, Quantity = i.Quantity, UnitPrice = i.UnitPrice, DiscountAmount = i.DiscountAmount }).ToList(), Payments = s.Payments.Select(p => new SalePaymentSyncDto { PaymentMethodId = p.PaymentMethodId, Amount = p.Amount, TransactionReference = p.TransactionReference }).ToList() };
                     }).ToList(),
                     Movements = unsyncedMovements.Select(m => {
                         var offlineReg = allOfflineRegisters.FirstOrDefault(r => r.Id == m.CashRegisterId);
@@ -193,6 +193,7 @@ namespace GestionQ.CajaPOS
                     // Guardar el Punto de Venta y la Sucursal asignada por el servidor
                     int syncedPosNumber = result.PosNumber > 0 ? result.PosNumber : 1;
                     await UpsertSettingAsync("PosNumber", syncedPosNumber.ToString());
+                    await UpsertSettingAsync("PosPrintCopies", (result.PrintCopies > 0 ? result.PrintCopies : 1).ToString());
 
                     if (!string.IsNullOrWhiteSpace(result.PosName))
                     {
@@ -231,6 +232,12 @@ namespace GestionQ.CajaPOS
                         await UpsertSettingAsync("PosUsers", usersText);
                     }
 
+                    if (result.TaxConditions != null && result.TaxConditions.Any())
+                    {
+                        string taxCondText = System.Text.Json.JsonSerializer.Serialize(result.TaxConditions);
+                        await UpsertSettingAsync("TaxConditions", taxCondText);
+                    }
+
                     if (result.Products.Any())
                     {
                         foreach (var pDto in result.Products)
@@ -259,7 +266,19 @@ namespace GestionQ.CajaPOS
                         db.Customers.RemoveRange(currentCustomers);
                         foreach (var c in result.Customers)
                         {
-                            db.Customers.Add(new Customer { Id = c.Id, Name = c.Name, Email = c.Email, Phone = c.Phone, Dni = c.Dni, Cuit = c.Cuit, IsActive = c.IsActive });
+                            db.Customers.Add(new Customer
+                            {
+                                Id = c.Id,
+                                Name = c.Name,
+                                Email = c.Email,
+                                Phone = c.Phone,
+                                Dni = c.Dni,
+                                Cuit = c.Cuit,
+                                TaxConditionId = c.TaxConditionId,
+                                Address = c.Address,
+                                Locality = c.Locality,
+                                IsActive = c.IsActive
+                            });
                         }
                     }
 

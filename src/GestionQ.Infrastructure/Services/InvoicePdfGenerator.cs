@@ -212,6 +212,14 @@ namespace GestionQ.Infrastructure.Services
                         tf.Item().Text($"IVA Contenido: $ {invoice.VatAmount:N2}").FontSize(9);
                     });
                 }
+
+                // Ley 27.618 / RG 5003 - Factura A emitida a Responsable Monotributo
+                if (isTypeA && invoice.CondicionIVAReceptorId == 6)
+                {
+                    column.Item().PaddingTop(10).Border(1).BorderColor(Colors.Grey.Lighten1).Background(Colors.Grey.Lighten4).Padding(8).Text(
+                        "El crédito fiscal discriminado en el presente comprobante, sólo podrá ser computado a efectos del Régimen de Sostenimiento e Inclusión Fiscal para Pequeños Contribuyentes de la Ley N° 27.618."
+                    ).FontSize(8).Italic();
+                }
             });
         }
 
