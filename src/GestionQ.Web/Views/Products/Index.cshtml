@@ -37,8 +37,13 @@
 <div class="glass-panel" style="padding: 1rem 1.25rem;">
     <form asp-action="Index" method="get" id="searchForm" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
         <input type="hidden" name="stockFilter" value="@stockFilter" />
-        <div style="flex: 1; min-width: 220px;">
-            <input type="text" id="searchInput" name="q" value="@searchQuery" class="form-control" placeholder="Buscar por nombre, código interno o barras..." oninput="debouncedSearch()" />
+        <div style="flex: 1; min-width: 240px;">
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" id="searchInput" name="q" value="@searchQuery" class="form-control" data-primary-search="true" placeholder="Buscar por nombre, código interno o barras..." oninput="debouncedSearch()" />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
         </div>
         <div style="min-width: 190px;">
             <select name="categoryId" class="form-control" onchange="this.form.submit()">

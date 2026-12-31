@@ -39,10 +39,11 @@ namespace GestionQ.Web.Controllers
             _config = config;
         }
 
-        public async Task<IActionResult> Index(StockTransferStatus? status = null)
+        public async Task<IActionResult> Index(StockTransferStatus? status = null, string? q = null)
         {
             var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
             var query = _context.StockTransfers
+                .AsNoTracking()
                 .Include(t => t.OriginBranch)
                 .Include(t => t.DestinationBranch)
                 .Include(t => t.Items)
@@ -58,7 +59,18 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(t => t.Status == status.Value);
             }
 
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim();
+                query = query.Where(t =>
+                    t.TransferNumber.Contains(term) ||
+                    (t.Notes != null && t.Notes.Contains(term)) ||
+                    (t.OriginBranch != null && t.OriginBranch.Name.Contains(term)) ||
+                    (t.DestinationBranch != null && t.DestinationBranch.Name.Contains(term)));
+            }
+
             ViewBag.SelectedStatus = status;
+            ViewBag.SearchQuery = q;
             ViewBag.CurrentBranchId = currentBranchId;
             return View(await query.OrderByDescending(t => t.Date).Take(100).ToListAsync());
         }

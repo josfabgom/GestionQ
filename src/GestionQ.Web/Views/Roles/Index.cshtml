@@ -1,4 +1,4 @@
-@model IEnumerable<GestionQ.Web.Models.RoleViewModel>
+﻿@model IEnumerable<GestionQ.Web.Models.RoleViewModel>
 
 @{
     ViewData["Title"] = "Gestión de Roles";
@@ -9,7 +9,16 @@
     <a asp-action="Create" class="btn btn-primary">Nuevo Rol</a>
 </div>
 
-<table class="table table-striped">
+<div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-bottom:1rem;">
+    <div style="flex:1; min-width:220px; max-width:420px;">
+        <div class="gq-search-box">
+            <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+            <input type="text" class="form-control" data-primary-search="true" data-table-filter="#tblRoles" placeholder="Filtrar roles..." />
+            <span class="gq-search-hint">/</span>
+            <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </div>
+</div><div class="gq-table-wrap"><table id="tblRoles" class="table table-striped">
     <thead>
         <tr>
             <th>Nombre</th>
@@ -33,4 +42,4 @@
             </tr>
         }
     </tbody>
-</table>
+</table></div>

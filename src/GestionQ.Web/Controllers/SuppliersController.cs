@@ -18,19 +18,44 @@ namespace GestionQ.Web.Controllers
             _context = context;
         }
 
-        public async Task<IActionResult> Index(string q)
+        public async Task<IActionResult> Index(string? q, string? statusFilter, int page = 1, int pageSize = 50)
         {
-            var query = _context.Suppliers.Include(s => s.TaxCondition).AsQueryable();
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
 
-            if (!string.IsNullOrEmpty(q))
+            var query = _context.Suppliers
+                .AsNoTracking()
+                .Include(s => s.TaxCondition)
+                .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(q))
             {
-                q = q.ToLower();
-                query = query.Where(s => s.Name.ToLower().Contains(q) || 
-                                       (s.TaxId != null && s.TaxId.Contains(q)));
+                var term = q.Trim();
+                query = query.Where(s => s.Name.Contains(term) ||
+                                       (s.TaxId != null && s.TaxId.Contains(term)) ||
+                                       (s.Email != null && s.Email.Contains(term)));
             }
 
+            if (statusFilter == "active")
+            {
+                query = query.Where(s => s.IsActive);
+            }
+            else if (statusFilter == "inactive")
+            {
+                query = query.Where(s => !s.IsActive);
+            }
+
+            int totalItems = await query.CountAsync();
+            var items = await query
+                .OrderBy(s => s.Name)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
             ViewBag.SearchQuery = q;
-            return View(await query.ToListAsync());
+            ViewBag.StatusFilter = statusFilter;
+            ViewBag.Pagination = new Models.PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
+            return View(items);
         }
 
         public async Task<IActionResult> Details(int? id)

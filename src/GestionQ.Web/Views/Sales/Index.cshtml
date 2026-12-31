@@ -57,9 +57,14 @@
             <label>Cliente</label>
             <input type="text" name="customerName" value="@customerName" class="form-control" placeholder="Nombre del cliente..." />
         </div>
-        <div class="form-group" style="margin-bottom: 0; min-width: 160px;">
+        <div class="form-group" style="margin-bottom: 0; min-width: 190px;">
             <label>Nº Ticket / ARCA / CAE</label>
-            <input type="text" name="ticketNumber" value="@ticketNumber" class="form-control" placeholder="Ej: 1077 o CAE" />
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" name="ticketNumber" value="@ticketNumber" class="form-control" data-primary-search="true" placeholder="Ej: 1077 o CAE" />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
         </div>
         <div style="display: flex; gap: 0.45rem;">
             <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>

@@ -31,8 +31,11 @@ namespace GestionQ.Web.Controllers
             _branchContext = branchContext;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? q, string? statusFilter, int page = 1, int pageSize = 50)
         {
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return NotFound();
 
@@ -40,6 +43,7 @@ namespace GestionQ.Web.Controllers
             var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
 
             var query = _context.CashRegisters
+                .AsNoTracking()
                 .Include(c => c.User)
                 .Include(c => c.Branch)
                 .Include(c => c.PointOfSale)
@@ -55,10 +59,45 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(c => c.UserId == user.Id);
             }
 
-            var list = await query.OrderByDescending(c => c.OpeningDate).Take(150).ToListAsync();
+            if (startDate.HasValue)
+            {
+                query = query.Where(c => c.OpeningDate >= startDate.Value.Date);
+            }
+            if (endDate.HasValue)
+            {
+                var end = endDate.Value.Date.AddDays(1);
+                query = query.Where(c => c.OpeningDate < end);
+            }
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim();
+                query = query.Where(c =>
+                    (c.User != null && c.User.UserName != null && c.User.UserName.Contains(term)) ||
+                    (c.PointOfSale != null && c.PointOfSale.Name.Contains(term)));
+            }
+            if (statusFilter == "open")
+            {
+                query = query.Where(c => c.ClosingDate == null);
+            }
+            else if (statusFilter == "closed")
+            {
+                query = query.Where(c => c.ClosingDate != null);
+            }
+
+            int totalItems = await query.CountAsync();
+            var list = await query
+                .OrderByDescending(c => c.OpeningDate)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
 
             ViewBag.HasOpenRegister = false;
             ViewBag.CanCloseRegister = false;
+            ViewBag.StartDate = startDate?.ToString("yyyy-MM-dd");
+            ViewBag.EndDate = endDate?.ToString("yyyy-MM-dd");
+            ViewBag.SearchQuery = q;
+            ViewBag.StatusFilter = statusFilter;
+            ViewBag.Pagination = new PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
 
             return View(list);
         }

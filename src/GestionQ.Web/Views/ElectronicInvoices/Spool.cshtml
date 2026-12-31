@@ -115,8 +115,19 @@
             }
             else
             {
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 240px; max-width: 420px;">
+                        <div class="gq-search-box">
+                            <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                            <input type="text" class="form-control" data-primary-search="true" data-table-filter="#tblArcaPending" data-filter-count="#cntArcaPending" placeholder="Filtrar ticket, cliente, CUIT o POS..." />
+                            <span class="gq-search-hint">/</span>
+                            <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    </div>
+                    <span class="gq-badge gq-badge-neutral" id="cntArcaPending">@Model.PendingSales.Count pendientes</span>
+                </div>
                 <div class="gq-table-wrap">
-                    <table class="table arca-table">
+                    <table class="table arca-table" id="tblArcaPending">
                         <thead>
                             <tr>
                                 <th>N° Ticket</th>
@@ -193,8 +204,25 @@
             }
             else
             {
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;">
+                    <div style="flex: 1; min-width: 240px; max-width: 390px;">
+                        <div class="gq-search-box">
+                            <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                            <input type="text" id="arcaHistSearch" class="form-control" placeholder="Filtrar cliente, comprobante o CAE..." oninput="filterArcaHistory()" />
+                            <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+                        </div>
+                    </div>
+                    <div class="gq-chips" id="arcaHistChips">
+                        <button type="button" class="gq-chip active" data-type="all" onclick="setArcaHistChip(this)">Todos</button>
+                        <button type="button" class="gq-chip" data-type="1" onclick="setArcaHistChip(this)">Factura A</button>
+                        <button type="button" class="gq-chip" data-type="6" onclick="setArcaHistChip(this)">Factura B</button>
+                        <button type="button" class="gq-chip" data-type="11" onclick="setArcaHistChip(this)">Factura C</button>
+                        <button type="button" class="gq-chip" data-type="nc" onclick="setArcaHistChip(this)">Notas Crédito</button>
+                        <button type="button" class="gq-chip" data-type="rejected" onclick="setArcaHistChip(this)">Rechazadas</button>
+                    </div>
+                </div>
                 <div class="gq-table-wrap">
-                    <table class="table arca-table">
+                    <table class="table arca-table" id="tblArcaHistory">
                         <thead>
                             <tr>
                                 <th>Tipo</th>
@@ -211,7 +239,7 @@
                         <tbody>
                             @foreach (var invoice in Model.AuthorizedInvoices)
                             {
-                                <tr>
+                                <tr data-inv-type="@invoice.InvoiceTypeCode" data-inv-status="@invoice.Status">
                                     <td>
                                         <span class="invoice-type-badge type-@invoice.InvoiceTypeCode">
                                             @invoice.InvoiceTypeDesc
@@ -883,6 +911,30 @@
             content.classList.remove('active');
         });
         document.getElementById(tabId).classList.add('active');
+    }
+
+    let arcaHistTypeFilter = 'all';
+    function setArcaHistChip(btn) {
+        document.querySelectorAll('#arcaHistChips .gq-chip').forEach(c => c.classList.remove('active'));
+        btn.classList.add('active');
+        arcaHistTypeFilter = btn.getAttribute('data-type') || 'all';
+        filterArcaHistory();
+    }
+    function filterArcaHistory() {
+        const inp = document.getElementById('arcaHistSearch');
+        const term = (inp ? inp.value : '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+        document.querySelectorAll('#tblArcaHistory tbody tr').forEach(row => {
+            const code = row.getAttribute('data-inv-type') || '';
+            const status = (row.getAttribute('data-inv-status') || '').toLowerCase();
+            let matchChip = true;
+            if (arcaHistTypeFilter === 'nc') matchChip = (code === '3' || code === '8' || code === '13');
+            else if (arcaHistTypeFilter === 'rejected') matchChip = (status !== 'approved' && status !== 'aprobado');
+            else if (arcaHistTypeFilter !== 'all') matchChip = (code === arcaHistTypeFilter);
+
+            const txt = row.textContent.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+            const matchText = !term || txt.includes(term);
+            row.style.display = (matchChip && matchText) ? '' : 'none';
+        });
     }
 
     function quickInvoice(saleId) {

@@ -3,87 +3,119 @@
 @{
     ViewData["Title"] = "Transferencias entre Sucursales";
     var selectedStatus = ViewBag.SelectedStatus as StockTransferStatus?;
+    string searchQuery = ViewBag.SearchQuery as string ?? "";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+<div class="top-bar">
     <div>
-        <h1 class="page-title" style="margin: 0;"><i class="fa-solid fa-right-left" style="color: #22d3ee;"></i> Transferencias entre Sucursales</h1>
-        <p style="color: var(--text-muted); margin: 0.25rem 0 0 0;">Movimientos de mercadería y remitos internos entre locales.</p>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Transferencias entre Sucursales</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Movimientos de mercadería y remitos internos PDF entre locales.</span>
     </div>
-    <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nueva Transferencia</a>
+    <div class="top-bar-actions">
+        <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nueva Transferencia</a>
+    </div>
 </div>
 
-<div class="glass-panel" style="margin-bottom: 1.25rem; padding: 1rem;">
-    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
-        <a asp-action="Index" class="@(!selectedStatus.HasValue ? "btn-primary" : "btn-secondary")" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">Todas</a>
-        <a asp-action="Index" asp-route-status="@StockTransferStatus.InTransit" class="@(selectedStatus == StockTransferStatus.InTransit ? "btn-primary" : "btn-secondary")" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">En Tránsito</a>
-        <a asp-action="Index" asp-route-status="@StockTransferStatus.Received" class="@(selectedStatus == StockTransferStatus.Received ? "btn-primary" : "btn-secondary")" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">Recibidas</a>
-        <a asp-action="Index" asp-route-status="@StockTransferStatus.Draft" class="@(selectedStatus == StockTransferStatus.Draft ? "btn-primary" : "btn-secondary")" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">Borradores</a>
-        <a asp-action="Index" asp-route-status="@StockTransferStatus.Cancelled" class="@(selectedStatus == StockTransferStatus.Cancelled ? "btn-primary" : "btn-secondary")" style="padding: 0.35rem 0.8rem; font-size: 0.85rem;">Anuladas</a>
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        @if (selectedStatus.HasValue)
+        {
+            <input type="hidden" name="status" value="@selectedStatus" />
+        }
+        <div style="flex: 1; min-width: 240px;">
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" name="q" value="@searchQuery" class="form-control" data-primary-search="true" placeholder="Buscar por N° de remito, sucursal u observaciones..." />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+        @if (!string.IsNullOrEmpty(searchQuery) || selectedStatus.HasValue)
+        {
+            <a asp-action="Index" class="btn-secondary">Limpiar</a>
+        }
+    </form>
+
+    <div class="gq-chips" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Estado:</span>
+        <a asp-action="Index" asp-route-q="@searchQuery" class="gq-chip @(!selectedStatus.HasValue ? "active" : "")">Todas</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-status="@StockTransferStatus.InTransit" class="gq-chip @(selectedStatus == StockTransferStatus.InTransit ? "active" : "")">En Tránsito</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-status="@StockTransferStatus.Received" class="gq-chip @(selectedStatus == StockTransferStatus.Received ? "active" : "")">Recibidas</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-status="@StockTransferStatus.Draft" class="gq-chip @(selectedStatus == StockTransferStatus.Draft ? "active" : "")">Borradores</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-status="@StockTransferStatus.Cancelled" class="gq-chip @(selectedStatus == StockTransferStatus.Cancelled ? "active" : "")">Anuladas</a>
     </div>
 </div>
 
 <div class="glass-panel">
-    <div class="gq-table-wrap"><table class="table">
-        <thead>
-            <tr>
-                <th>Remito</th>
-                <th>Fecha</th>
-                <th>Origen</th>
-                <th>Destino</th>
-                <th style="text-align: center;">Ítems</th>
-                <th>Estado</th>
-                <th style="text-align: right;">Acciones</th>
-            </tr>
-        </thead>
-        <tbody>
-            @if (!Model.Any())
-            {
-                <tr><td colspan="7" style="text-align: center; color: var(--text-muted); padding: 2rem;">No hay transferencias registradas.</td></tr>
-            }
-            @foreach (var t in Model)
-            {
-                var statusColor = t.Status switch
-                {
-                    StockTransferStatus.InTransit => "#f59e0b",
-                    StockTransferStatus.Received => "#10b981",
-                    StockTransferStatus.Cancelled => "#ef4444",
-                    _ => "#94a3b8"
-                };
-                var statusLabel = t.Status switch
-                {
-                    StockTransferStatus.InTransit => "En Tránsito",
-                    StockTransferStatus.Received => "Recibido",
-                    StockTransferStatus.Cancelled => "Anulado",
-                    _ => "Borrador"
-                };
-                <tr>
-                    <td style="font-weight: 700; color: #38bdf8;">@t.TransferNumber</td>
-                    <td style="font-size: 0.88rem;">@t.Date.ToString("dd/MM/yyyy HH:mm")</td>
-                    <td>
-                        <span style="padding: 0.2rem 0.5rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; background: @((t.OriginBranch?.BadgeColor ?? "#3b82f6") + "22"); color: @(t.OriginBranch?.BadgeColor ?? "#3b82f6");">
-                            @t.OriginBranch?.Code - @t.OriginBranch?.Name
-                        </span>
-                    </td>
-                    <td>
-                        <span style="padding: 0.2rem 0.5rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; background: @((t.DestinationBranch?.BadgeColor ?? "#10b981") + "22"); color: @(t.DestinationBranch?.BadgeColor ?? "#10b981");">
-                            @t.DestinationBranch?.Code - @t.DestinationBranch?.Name
-                        </span>
-                    </td>
-                    <td style="text-align: center;">@t.Items.Count (@t.Items.Sum(i => i.SentQuantity).ToString("N2") u.)</td>
-                    <td>
-                        <span style="padding: 0.25rem 0.65rem; border-radius: 20px; font-size: 0.78rem; font-weight: 600; background: @(statusColor)22; color: @statusColor;">
-                            @statusLabel
-                        </span>
-                    </td>
-                    <td style="text-align: right;">
-                        <a asp-action="Details" asp-route-id="@t.Id" class="btn-secondary" style="padding: 0.3rem 0.7rem; font-size: 0.82rem;">Ver / Recibir</a>
-                        <a asp-action="RemitoPdf" asp-route-id="@t.Id" target="_blank" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.82rem;" title="Descargar Remito PDF">
-                            <i class="fa-solid fa-file-pdf" style="color: #ef4444;"></i>
-                        </a>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table></div>
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-right-left"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No hay transferencias registradas</div>
+            <div style="font-size: 0.85rem; margin-bottom: 1rem;">Creá un envío de mercadería entre sucursales con remito interno PDF.</div>
+            <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nueva Transferencia</a>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Remito</th>
+                        <th>Fecha</th>
+                        <th>Origen</th>
+                        <th>Destino</th>
+                        <th style="text-align: center;">Ítems</th>
+                        <th>Estado</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var t in Model)
+                    {
+                        var statusClass = t.Status switch
+                        {
+                            StockTransferStatus.InTransit => "gq-badge-warning",
+                            StockTransferStatus.Received => "gq-badge-success",
+                            StockTransferStatus.Cancelled => "gq-badge-danger",
+                            _ => "gq-badge-neutral"
+                        };
+                        var statusLabel = t.Status switch
+                        {
+                            StockTransferStatus.InTransit => "En Tránsito",
+                            StockTransferStatus.Received => "Recibido",
+                            StockTransferStatus.Cancelled => "Anulado",
+                            _ => "Borrador"
+                        };
+                        <tr>
+                            <td style="font-family: ui-monospace, monospace; font-weight: 700; color: var(--accent); white-space: nowrap;">@t.TransferNumber</td>
+                            <td style="white-space: nowrap; color: var(--text-secondary);">@t.Date.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>
+                                <span class="gq-badge" style="background: @((t.OriginBranch?.BadgeColor ?? "#3b82f6") + "22"); color: @(t.OriginBranch?.BadgeColor ?? "#3b82f6"); border: 1px solid @((t.OriginBranch?.BadgeColor ?? "#3b82f6") + "44");">
+                                    @t.OriginBranch?.Code - @t.OriginBranch?.Name
+                                </span>
+                            </td>
+                            <td>
+                                <span class="gq-badge" style="background: @((t.DestinationBranch?.BadgeColor ?? "#10b981") + "22"); color: @(t.DestinationBranch?.BadgeColor ?? "#10b981"); border: 1px solid @((t.DestinationBranch?.BadgeColor ?? "#10b981") + "44");">
+                                    @t.DestinationBranch?.Code - @t.DestinationBranch?.Name
+                                </span>
+                            </td>
+                            <td style="text-align: center; white-space: nowrap;">@t.Items.Count (@t.Items.Sum(i => i.SentQuantity).ToString("0.##") u.)</td>
+                            <td><span class="gq-badge @statusClass">@statusLabel</span></td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div class="gq-actions">
+                                    <a asp-action="Details" asp-route-id="@t.Id" class="btn-secondary btn-sm"><i class="fa-solid fa-eye"></i> Ver / Recibir</a>
+                                    <a asp-action="RemitoPdf" asp-route-id="@t.Id" target="_blank" class="btn-secondary btn-sm" title="Descargar Remito PDF">
+                                        <i class="fa-solid fa-file-pdf" style="color: #ef4444;"></i>
+                                    </a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
 </div>

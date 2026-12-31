@@ -19,7 +19,12 @@
 <div class="glass-panel" style="padding: 1rem 1.25rem;">
     <form asp-action="Index" method="get" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
         <div style="flex: 1; min-width: 240px;">
-            <input type="text" name="q" value="@searchQuery" class="form-control" placeholder="Buscar por nombre, código, DNI o CUIT..." />
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" name="q" value="@searchQuery" class="form-control" data-primary-search="true" placeholder="Buscar por nombre, código, DNI o CUIT..." />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
         </div>
         <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
         @if (!string.IsNullOrEmpty(searchQuery))
@@ -108,7 +113,10 @@
                             <td style="text-align: right; white-space: nowrap;">
                                 <div style="display: inline-flex; gap: 0.35rem;">
                                     <a asp-action="Edit" asp-route-id="@item.Id" class="btn-secondary btn-sm" title="Editar"><i class="fa-solid fa-pen"></i> Editar</a>
-                                    <form asp-action="Delete" asp-route-id="@item.Id" method="post" style="display:inline;" onsubmit="return confirm('¿Eliminar cliente?');">
+                                    <form asp-action="Delete" asp-route-id="@item.Id" method="post" style="display:inline;"
+                                          data-confirm="¿Seguro que deseas eliminar al cliente @item.Name?"
+                                          data-confirm-title="Eliminar cliente"
+                                          data-confirm-btn="Sí, eliminar">
                                         <button type="submit" class="btn-danger btn-sm" title="Eliminar"><i class="fa-solid fa-trash"></i></button>
                                     </form>
                                 </div>

@@ -1,73 +1,122 @@
 @model IEnumerable<GestionQ.Domain.Entities.CashRegister>
-
+@using GestionQ.Web.Models
 @{
     ViewData["Title"] = "Historial de Cajas (Turnos POS)";
+    var pagination = ViewBag.Pagination as PaginationViewModel;
+    string startDate = ViewBag.StartDate as string ?? "";
+    string endDate = ViewBag.EndDate as string ?? "";
+    string searchQuery = ViewBag.SearchQuery as string ?? "";
+    string statusFilter = ViewBag.StatusFilter as string ?? "";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 0.75rem;">
+<div class="top-bar">
     <div>
-        <h1 class="page-title" style="margin: 0;">Historial de Cajas (Turnos POS)</h1>
-        <p style="color: var(--text-muted); margin: 0.25rem 0 0 0; font-size: 0.88rem;">
-            Consulta de turnos abiertos y cerrados desde las terminales Caja POS.
-        </p>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Historial de Cajas (Turnos POS)</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Consulta de turnos abiertos y cerrados desde las terminales Caja POS.</span>
     </div>
-    <a asp-controller="PosControl" asp-action="Index" class="btn-primary">
-        <i class="fa-solid fa-desktop"></i> Ir a Tablero POS en Vivo
-    </a>
+    <div class="top-bar-actions">
+        <a asp-controller="PosControl" asp-action="Index" class="btn-primary">
+            <i class="fa-solid fa-desktop"></i> Tablero POS en Vivo
+        </a>
+    </div>
+</div>
+
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" style="display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap;">
+        <input type="hidden" name="statusFilter" value="@statusFilter" />
+        <div class="form-group" style="margin-bottom: 0;">
+            <label>Desde</label>
+            <input type="date" name="startDate" value="@startDate" class="form-control" />
+        </div>
+        <div class="form-group" style="margin-bottom: 0;">
+            <label>Hasta</label>
+            <input type="date" name="endDate" value="@endDate" class="form-control" />
+        </div>
+        <div class="form-group" style="margin-bottom: 0; flex: 1; min-width: 210px;">
+            <label>Cajero o Terminal POS</label>
+            <div class="gq-search-box">
+                <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+                <input type="text" name="q" value="@searchQuery" class="form-control" data-primary-search="true" placeholder="Buscar cajero o POS..." />
+                <span class="gq-search-hint">/</span>
+                <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+            </div>
+        </div>
+        <div style="display: flex; gap: 0.45rem;">
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+            @if (!string.IsNullOrEmpty(startDate) || !string.IsNullOrEmpty(endDate) || !string.IsNullOrEmpty(searchQuery) || !string.IsNullOrEmpty(statusFilter))
+            {
+                <a asp-action="Index" class="btn-secondary">Limpiar</a>
+            }
+        </div>
+    </form>
+
+    <div class="gq-chips" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Estado:</span>
+        <a asp-action="Index" asp-route-startDate="@startDate" asp-route-endDate="@endDate" asp-route-q="@searchQuery" class="gq-chip @(string.IsNullOrEmpty(statusFilter) ? "active" : "")">Todos</a>
+        <a asp-action="Index" asp-route-startDate="@startDate" asp-route-endDate="@endDate" asp-route-q="@searchQuery" asp-route-statusFilter="open" class="gq-chip @(statusFilter == "open" ? "active" : "")">Abiertas</a>
+        <a asp-action="Index" asp-route-startDate="@startDate" asp-route-endDate="@endDate" asp-route-q="@searchQuery" asp-route-statusFilter="closed" class="gq-chip @(statusFilter == "closed" ? "active" : "")">Cerradas</a>
+    </div>
 </div>
 
 <div class="glass-panel">
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Sucursal / POS</th>
-                <th>Usuario</th>
-                <th>Apertura</th>
-                <th>Cierre</th>
-                <th>Saldo Inicial</th>
-                <th>Estado</th>
-                <th>Acciones</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var item in Model)
-            {
-                <tr>
-                    <td>
-                        @if (item.Branch != null)
-                        {
-                            var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
-                            <span style="padding: 0.15rem 0.45rem; border-radius: 5px; font-size: 0.75rem; font-weight: 700; background: @(bColor)22; color: @bColor;">@item.Branch.Code</span>
-                        }
-                        @if (item.PointOfSale != null)
-                        {
-                            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">@item.PointOfSale.Name</div>
-                        }
-                    </td>
-                    <td>@item.User?.UserName</td>
-                    <td>@item.OpeningDate.ToString("dd/MM/yyyy HH:mm")</td>
-                    <td>@(item.ClosingDate.HasValue ? item.ClosingDate.Value.ToString("dd/MM/yyyy HH:mm") : "-")</td>
-                    <td style="font-weight: 600;">$@item.InitialBalance.ToString("N2")</td>
-                    <td>
-                        @if (item.IsOpen)
-                        {
-                            <span style="background: rgba(16, 185, 129, 0.2); color: #10b981; padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 600; font-size: 0.8rem;">ABIERTA</span>
-                        }
-                        else
-                        {
-                            <span style="background: rgba(239, 68, 68, 0.2); color: #ef4444; padding: 0.2rem 0.5rem; border-radius: 4px; font-weight: 600; font-size: 0.8rem;">CERRADA</span>
-                        }
-                    </td>
-                    <td style="display: flex; gap: 0.5rem;">
-                        <a asp-action="Details" asp-route-id="@item.Id" class="btn-secondary" style="font-size: 0.8rem;">Ver Detalle</a>
-                        <a asp-action="Print" asp-route-id="@item.Id" class="btn-primary" style="background: #3b82f6; font-size: 0.8rem;"><i class="fa-solid fa-print"></i></a>
-                    </td>
-                </tr>
-            }
-            @if (!Model.Any())
-            {
-                <tr><td colspan="7" style="text-align: center; opacity: 0.6; padding: 2rem;">No hay turnos de caja registrados para esta selección.</td></tr>
-            }
-        </tbody>
-    </table>
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-cash-register"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No hay turnos de caja para este filtro</div>
+            <div style="font-size: 0.85rem;">Probá ampliando el rango de fechas o limpiando los filtros.</div>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Sucursal / POS</th>
+                        <th>Usuario</th>
+                        <th>Apertura</th>
+                        <th>Cierre</th>
+                        <th style="text-align: right;">Saldo Inicial</th>
+                        <th>Estado</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        <tr>
+                            <td>
+                                @if (item.Branch != null)
+                                {
+                                    var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                                    <span class="gq-badge" style="background: @(bColor)22; color: @bColor; border: 1px solid @(bColor)44;">@item.Branch.Code</span>
+                                }
+                                @if (item.PointOfSale != null)
+                                {
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">@item.PointOfSale.Name</div>
+                                }
+                            </td>
+                            <td style="font-weight: 600;">@(item.User?.UserName ?? "-")</td>
+                            <td style="white-space: nowrap; color: var(--text-secondary);">@item.OpeningDate.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td style="white-space: nowrap; color: var(--text-secondary);">@(item.ClosingDate.HasValue ? item.ClosingDate.Value.ToString("dd/MM/yyyy HH:mm") : "-")</td>
+                            <td style="text-align: right; font-weight: 600; white-space: nowrap;">$@item.InitialBalance.ToString("N2")</td>
+                            <td>
+                                <span class="gq-badge @(item.IsOpen ? "gq-badge-success" : "gq-badge-neutral")">
+                                    @(item.IsOpen ? "ABIERTA" : "CERRADA")
+                                </span>
+                            </td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div class="gq-actions">
+                                    <a asp-action="Details" asp-route-id="@item.Id" class="btn-secondary btn-sm"><i class="fa-solid fa-eye"></i> Detalle</a>
+                                    <a asp-action="Print" asp-route-id="@item.Id" class="btn-primary btn-sm" title="Imprimir Cierre"><i class="fa-solid fa-print"></i></a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_Pagination", pagination)
+    }
 </div>

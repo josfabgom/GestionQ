@@ -337,9 +337,9 @@
                 </div>
 
                 <div class="gq-topbar-right">
-                    <button type="button" class="gq-cmd-trigger" onclick="openCommandPalette()" title="Búsqueda rápida (Ctrl+K)">
+                    <button type="button" class="gq-cmd-trigger" onclick="openCommandPalette()" title="Búsqueda rápida global (Ctrl+K)">
                         <i class="fa-solid fa-magnifying-glass"></i>
-                        <span class="gq-cmd-label">Buscar módulo o producto...</span>
+                        <span class="gq-cmd-label">Buscar módulo, producto, cliente o venta...</span>
                         <span class="gq-kbd">Ctrl+K</span>
                     </button>
 
@@ -557,6 +557,7 @@
         ];
 
         let cmdSearchTimer = null;
+        let cmdSelectedIndex = 0;
 
         function openCommandPalette() {
             const ov = document.getElementById('cmdOverlay');
@@ -564,6 +565,7 @@
             if (!ov || !inp) return;
             ov.classList.add('open');
             inp.value = '';
+            cmdSelectedIndex = 0;
             renderCmdResults('');
             setTimeout(() => inp.focus(), 20);
         }
@@ -573,36 +575,97 @@
             if (ov) ov.classList.remove('open');
         }
 
-        function renderCmdResults(term, products) {
+        function updateCmdSelection() {
+            const items = Array.from(document.querySelectorAll('#cmdResults .gq-cmd-item'));
+            if (!items.length) return;
+            cmdSelectedIndex = Math.max(0, Math.min(items.length - 1, cmdSelectedIndex));
+            items.forEach((el, idx) => {
+                el.classList.toggle('selected', idx === cmdSelectedIndex);
+                if (idx === cmdSelectedIndex) el.scrollIntoView({ block: 'nearest' });
+            });
+        }
+
+        function escapeHtml(str) {
+            return (str || '').toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        }
+
+        function renderCmdResults(term, payload) {
             const res = document.getElementById('cmdResults');
             if (!res) return;
-            const q = (term || '').trim().toLowerCase();
-            const matches = gqNavItems.filter(x => !q || x.title.toLowerCase().includes(q) || x.group.toLowerCase().includes(q)).slice(0, 8);
+            const q = (term || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+            const matches = gqNavItems.filter(x => {
+                if (!q) return true;
+                const hay = (x.title + ' ' + x.group).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+                return hay.includes(q);
+            }).slice(0, payload ? 5 : 8);
+
             let html = '';
             if (matches.length) {
                 html += '<div class="gq-cmd-group-title">Navegación</div>';
                 for (const m of matches) {
-                    html += `<a class="gq-cmd-item" href="${m.url}"><span class="gq-cmd-item-left"><i class="fa-solid ${m.icon}"></i><span>${m.title}</span></span><span class="gq-badge gq-badge-neutral">${m.group}</span></a>`;
+                    html += `<a class="gq-cmd-item" href="${m.url}"><span class="gq-cmd-item-left"><i class="fa-solid ${m.icon}"></i><span>${escapeHtml(m.title)}</span></span><span class="gq-badge gq-badge-neutral">${escapeHtml(m.group)}</span></a>`;
                 }
             }
-            if (products && products.length) {
+            if (payload && payload.products && payload.products.length) {
                 html += '<div class="gq-cmd-group-title">Productos</div>';
-                for (const p of products) {
-                    html += `<a class="gq-cmd-item" href="/Products/Edit/${p.id}"><span class="gq-cmd-item-left"><i class="fa-solid fa-box"></i><span>${p.name}</span></span><span class="gq-badge gq-badge-success">$${Number(p.price || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })} · Stock ${p.stock}</span></a>`;
+                for (const p of payload.products) {
+                    html += `<a class="gq-cmd-item" href="${p.url}"><span class="gq-cmd-item-left"><i class="fa-solid fa-box"></i><span>${escapeHtml(p.name)} <small style="color:var(--text-muted)">#${escapeHtml(p.code)}</small></span></span><span class="gq-badge gq-badge-success">$${Number(p.price || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })} · Stock ${p.stock}</span></a>`;
+                }
+            }
+            if (payload && payload.customers && payload.customers.length) {
+                html += '<div class="gq-cmd-group-title">Clientes</div>';
+                for (const c of payload.customers) {
+                    html += `<a class="gq-cmd-item" href="${c.url}"><span class="gq-cmd-item-left"><i class="fa-solid fa-user"></i><span>${escapeHtml(c.name)}</span></span><span class="gq-badge gq-badge-info">${escapeHtml(c.doc)}</span></a>`;
+                }
+            }
+            if (payload && payload.sales && payload.sales.length) {
+                html += '<div class="gq-cmd-group-title">Ventas y Comprobantes ARCA</div>';
+                for (const s of payload.sales) {
+                    html += `<a class="gq-cmd-item" href="${s.url}"><span class="gq-cmd-item-left"><i class="fa-solid fa-receipt"></i><span>${escapeHtml(s.label)} · <small style="color:var(--text-muted)">${escapeHtml(s.customer)} (${escapeHtml(s.date)})</small></span></span><span class="gq-badge gq-badge-success">$${Number(s.total || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</span></a>`;
+                }
+            }
+            if (payload && payload.suppliers && payload.suppliers.length) {
+                html += '<div class="gq-cmd-group-title">Proveedores</div>';
+                for (const sup of payload.suppliers) {
+                    html += `<a class="gq-cmd-item" href="${sup.url}"><span class="gq-cmd-item-left"><i class="fa-solid fa-truck"></i><span>${escapeHtml(sup.name)}</span></span><span class="gq-badge gq-badge-neutral">${escapeHtml(sup.taxId || 'Proveedor')}</span></a>`;
                 }
             }
             if (!html) {
                 html = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:0.86rem;">Sin resultados para esa búsqueda.</div>';
             }
             res.innerHTML = html;
+            cmdSelectedIndex = 0;
+            updateCmdSelection();
         }
 
         document.addEventListener('keydown', function (e) {
             if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
                 e.preventDefault();
                 openCommandPalette();
-            } else if (e.key === 'Escape') {
-                closeCommandPalette();
+                return;
+            }
+            const ov = document.getElementById('cmdOverlay');
+            if (ov && ov.classList.contains('open')) {
+                if (e.key === 'ArrowDown') {
+                    e.preventDefault();
+                    cmdSelectedIndex++;
+                    updateCmdSelection();
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault();
+                    cmdSelectedIndex--;
+                    updateCmdSelection();
+                } else if (e.key === 'Enter') {
+                    const selected = document.querySelector('#cmdResults .gq-cmd-item.selected');
+                    if (selected) {
+                        e.preventDefault();
+                        window.location.href = selected.getAttribute('href');
+                    }
+                } else if (e.key === 'Escape') {
+                    closeCommandPalette();
+                }
+                return;
+            }
+            if (e.key === 'Escape') {
                 closeMobileSidebar();
             }
         });
@@ -616,13 +679,13 @@
                 if (q.length >= 2) {
                     cmdSearchTimer = setTimeout(async () => {
                         try {
-                            const resp = await fetch('/Products/Search?q=' + encodeURIComponent(q));
+                            const resp = await fetch('/api/quick-search?q=' + encodeURIComponent(q));
                             if (resp.ok) {
-                                const prods = await resp.json();
-                                renderCmdResults(q, prods);
+                                const data = await resp.json();
+                                renderCmdResults(q, data);
                             }
                         } catch { }
-                    }, 220);
+                    }, 180);
                 }
             });
         }

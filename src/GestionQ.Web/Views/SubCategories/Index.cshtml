@@ -1,4 +1,4 @@
-@model IEnumerable<GestionQ.Domain.Entities.SubCategory>
+﻿@model IEnumerable<GestionQ.Domain.Entities.SubCategory>
 
 @{
     ViewData["Title"] = "Gestión de Subrubros";
@@ -17,7 +17,16 @@
 }
 
 <div class="glass-panel">
-    <table class="table">
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:0.75rem; flex-wrap:wrap; margin-bottom:1rem;">
+    <div style="flex:1; min-width:220px; max-width:420px;">
+        <div class="gq-search-box">
+            <i class="fa-solid fa-magnifying-glass gq-search-icon"></i>
+            <input type="text" class="form-control" data-primary-search="true" data-table-filter="#tblSubCategories" placeholder="Filtrar subrubros o categoría..." />
+            <span class="gq-search-hint">/</span>
+            <button type="button" class="gq-search-clear" title="Limpiar"><i class="fa-solid fa-xmark"></i></button>
+        </div>
+    </div>
+</div><div class="gq-table-wrap"><table id="tblSubCategories" class="table">
         <thead>
             <tr>
                 <th>Nombre</th>
@@ -44,5 +53,5 @@
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
 </div>
