@@ -13,6 +13,7 @@
     <table class="table">
         <thead>
             <tr>
+                <th>Sucursal</th>
                 <th>Nombre</th>
                 <th style="text-align: center;">Nro. POS</th>
                 <th>Sincronización</th>
@@ -25,6 +26,19 @@
             @foreach (var item in Model)
             {
                 <tr>
+                    <td>
+                        @if (item.Branch != null)
+                        {
+                            var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                            <span style="padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.78rem; font-weight: 700; background: @(bColor)22; color: @bColor; border: 1px solid @(bColor)55;">
+                                @item.Branch.Code - @item.Branch.Name
+                            </span>
+                        }
+                        else
+                        {
+                            <span style="color: var(--text-muted); font-size: 0.8rem;">Sin asignar</span>
+                        }
+                    </td>
                     <td style="font-weight: 600;">
                         @item.Name
                         <br/>

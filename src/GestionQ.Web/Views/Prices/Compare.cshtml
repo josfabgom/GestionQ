@@ -1,0 +1,108 @@
+@model IEnumerable<GestionQ.Domain.Entities.Product>
+@{
+    ViewData["Title"] = "Comparativa de Precios entre Sucursales";
+    var branches = ViewBag.Branches as List<GestionQ.Domain.Entities.Branch> ?? new();
+}
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;"><i class="fa-solid fa-table-columns" style="color: #38bdf8;"></i> Comparativa de Precios y Stock por Sucursal</h1>
+        <p style="color: var(--text-muted); margin: 0.25rem 0 0 0;">Editá el precio de cualquier producto en cualquier sucursal directamente desde esta matriz (se guarda al salir del campo o presionar Enter).</p>
+    </div>
+    <a asp-action="Index" class="btn-secondary">Volver a Precios</a>
+</div>
+
+<div class="glass-panel" style="margin-bottom: 1.25rem; padding: 1rem;">
+    <form asp-action="Compare" method="get" style="display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;">
+        <div class="form-group" style="margin: 0; flex: 1; min-width: 220px;">
+            <label class="control-label">Buscar Producto</label>
+            <input type="text" name="q" value="@ViewContext.HttpContext.Request.Query["q"]" class="form-control" placeholder="Nombre, código o barras..." />
+        </div>
+        <div class="form-group" style="margin: 0; min-width: 200px;">
+            <label class="control-label">Rubro</label>
+            <select name="categoryId" class="form-control">
+                <option value="">Todos los rubros</option>
+                @foreach (var cat in (ViewBag.Categories as IEnumerable<GestionQ.Domain.Entities.Category> ?? Enumerable.Empty<GestionQ.Domain.Entities.Category>()))
+                {
+                    <option value="@cat.Id" selected="@(ViewContext.HttpContext.Request.Query["categoryId"] == cat.Id.ToString() ? "selected" : null)">@cat.Name</option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn-primary">Filtrar</button>
+    </form>
+</div>
+
+<div class="glass-panel" style="overflow-x: auto;">
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Cód.</th>
+                <th>Producto</th>
+                @foreach (var br in branches)
+                {
+                    var color = string.IsNullOrWhiteSpace(br.BadgeColor) ? "#3b82f6" : br.BadgeColor;
+                    <th style="text-align: center; border-bottom: 3px solid @color;">
+                        <span style="color: @color; font-weight: 700;">@br.Code</span><br />
+                        <small style="color: var(--text-muted); font-weight: 400;">@br.Name</small>
+                    </th>
+                }
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var p in Model)
+            {
+                <tr>
+                    <td style="opacity: 0.6;">@p.InternalCode</td>
+                    <td style="font-weight: 600;">@p.Name</td>
+                    @foreach (var br in branches)
+                    {
+                        var bp = p.BranchProducts.FirstOrDefault(x => x.BranchId == br.Id);
+                        decimal price = bp?.Price ?? p.Price;
+                        decimal stock = bp?.Stock ?? 0m;
+                        <td style="text-align: center;">
+                            <input type="number"
+                                   step="0.01"
+                                   class="form-control matrix-price-input"
+                                   data-product-id="@p.Id"
+                                   data-branch-id="@br.Id"
+                                   value="@price.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)"
+                                   style="width: 110px; margin: 0 auto; text-align: right; font-weight: 700;" />
+                            <div style="font-size: 0.72rem; color: @(stock > 0 ? "#10b981" : "#94a3b8"); margin-top: 2px;">
+                                Stock: @stock.ToString("0.##")
+                            </div>
+                        </td>
+                    }
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@section Scripts {
+    <script>
+        document.querySelectorAll('.matrix-price-input').forEach(input => {
+            const saveFn = async () => {
+                const productId = input.dataset.productId;
+                const branchId = input.dataset.branchId;
+                const finalPrice = input.value;
+                input.style.borderColor = '#f59e0b';
+                try {
+                    const res = await fetch('/Prices/QuickBranchPrice', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+                        body: `productId=${productId}&branchId=${branchId}&finalPrice=${finalPrice}`
+                    });
+                    if (res.ok) {
+                        input.style.borderColor = '#10b981';
+                        setTimeout(() => input.style.borderColor = '', 1200);
+                    } else {
+                        input.style.borderColor = '#ef4444';
+                    }
+                } catch {
+                    input.style.borderColor = '#ef4444';
+                }
+            };
+            input.addEventListener('change', saveFn);
+        });
+    </script>
+}

@@ -1,32 +1,26 @@
 @model IEnumerable<GestionQ.Domain.Entities.CashRegister>
 
 @{
-    ViewData["Title"] = "Mis Cajas / Turnos";
+    ViewData["Title"] = "Historial de Cajas (Turnos POS)";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title">Cajas / Turnos</h1>
-    @if (ViewBag.CanCloseRegister)
-    {
-        <a asp-action="Close" asp-route-id="@ViewBag.OpenRegisterId" class="btn-danger" style="background: #ef4444;">🛒 Cerrar Caja Actual</a>
-    }
-    else if (!ViewBag.HasOpenRegister)
-    {
-        <a asp-action="Open" class="btn-primary" style="background: #10b981;">💵 Abrir Nueva Caja</a>
-    }
-</div>
-
-@if (TempData["Message"] != null)
-{
-    <div style="background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; padding: 1rem; border-radius: 8px; margin-bottom: 1rem;">
-        @TempData["Message"]
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 0.75rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;">Historial de Cajas (Turnos POS)</h1>
+        <p style="color: var(--text-muted); margin: 0.25rem 0 0 0; font-size: 0.88rem;">
+            Consulta de turnos abiertos y cerrados desde las terminales Caja POS.
+        </p>
     </div>
-}
+    <a asp-controller="PosControl" asp-action="Index" class="btn-primary">
+        <i class="fa-solid fa-desktop"></i> Ir a Tablero POS en Vivo
+    </a>
+</div>
 
 <div class="glass-panel">
     <table class="table">
         <thead>
             <tr>
+                <th>Sucursal / POS</th>
                 <th>Usuario</th>
                 <th>Apertura</th>
                 <th>Cierre</th>
@@ -39,6 +33,17 @@
             @foreach (var item in Model)
             {
                 <tr>
+                    <td>
+                        @if (item.Branch != null)
+                        {
+                            var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                            <span style="padding: 0.15rem 0.45rem; border-radius: 5px; font-size: 0.75rem; font-weight: 700; background: @(bColor)22; color: @bColor;">@item.Branch.Code</span>
+                        }
+                        @if (item.PointOfSale != null)
+                        {
+                            <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 2px;">@item.PointOfSale.Name</div>
+                        }
+                    </td>
                     <td>@item.User?.UserName</td>
                     <td>@item.OpeningDate.ToString("dd/MM/yyyy HH:mm")</td>
                     <td>@(item.ClosingDate.HasValue ? item.ClosingDate.Value.ToString("dd/MM/yyyy HH:mm") : "-")</td>
@@ -58,6 +63,10 @@
                         <a asp-action="Print" asp-route-id="@item.Id" class="btn-primary" style="background: #3b82f6; font-size: 0.8rem;"><i class="fa-solid fa-print"></i></a>
                     </td>
                 </tr>
+            }
+            @if (!Model.Any())
+            {
+                <tr><td colspan="7" style="text-align: center; opacity: 0.6; padding: 2rem;">No hay turnos de caja registrados para esta selección.</td></tr>
             }
         </tbody>
     </table>

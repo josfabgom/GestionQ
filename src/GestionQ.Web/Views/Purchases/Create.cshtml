@@ -39,6 +39,19 @@
         <!-- Right: Summary & Supplier -->
         <div>
             <div class="form-group">
+                <label class="control-label" style="color: #f59e0b; font-weight: 600;"><i class="fa-solid fa-store"></i> Sucursal Destino (Ingreso de Stock)</label>
+                <select id="BranchId" class="form-control" required>
+                    @{
+                        int defBranchId = (int)(ViewBag.DefaultBranchId ?? 1);
+                    }
+                    @foreach (var b in (ViewBag.Branches as List<GestionQ.Domain.Entities.Branch> ?? new()))
+                    {
+                        <option value="@b.Id" selected="@(b.Id == defBranchId ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+
+            <div class="form-group">
                 <label class="control-label">Proveedor</label>
                 <div style="display: flex; gap: 0.5rem;">
                     <select id="SupplierId" class="form-control" required style="flex: 1;">
@@ -248,6 +261,7 @@
 
             const formData = new FormData();
             formData.append('SupplierId', supplierId);
+            formData.append('BranchId', document.getElementById('BranchId').value);
             formData.append('VoucherLetter', document.getElementById('VoucherLetter').value);
             formData.append('ReferenceNumber', document.getElementById('ReferenceNumber').value);
             formData.append('Notes', document.getElementById('Notes').value);

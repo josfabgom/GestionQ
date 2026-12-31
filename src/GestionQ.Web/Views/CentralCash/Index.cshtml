@@ -1,45 +1,86 @@
 ﻿@model IEnumerable<GestionQ.Domain.Entities.CentralCashMovement>
-
 @{
     ViewData["Title"] = "Caja Central de Gestión";
+    var currentBranch = ViewBag.CurrentBranch as GestionQ.Domain.Entities.Branch;
+    var branches = ViewBag.Branches as List<GestionQ.Domain.Entities.Branch> ?? new();
+    var branchBalances = ViewBag.BranchBalances as List<(GestionQ.Domain.Entities.Branch Branch, decimal Balance)> ?? new();
+    int defaultBranchId = (int)(ViewBag.DefaultBranchId ?? (branches.FirstOrDefault()?.Id ?? 1));
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title" style="margin-bottom: 0;"><i class="fa-solid fa-vault" style="color: #10b981;"></i> Caja Central</h1>
-    
-    <div style="text-align: right; background: rgba(16, 185, 129, 0.1); padding: 1rem 2rem; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.2);">
-        <div style="font-size: 0.9rem; opacity: 0.8;">Saldo Actual en Administración</div>
-        <div style="font-size: 2rem; font-weight: 700; color: #10b981;">@ViewBag.CurrentBalance.ToString("C2")</div>
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.2rem;"><i class="fa-solid fa-vault" style="color: #10b981;"></i> Caja Central</h1>
+        @if (currentBranch != null)
+        {
+            var c = string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? "#3b82f6" : currentBranch.BadgeColor;
+            <span style="padding: 0.2rem 0.6rem; border-radius: 6px; font-size: 0.85rem; font-weight: 700; background: @(c)22; color: @c;">
+                @currentBranch.Code - @currentBranch.Name
+            </span>
+        }
+        else
+        {
+            <span style="color: #38bdf8; font-size: 0.9rem; font-weight: 600;">Vista Global Consolidada (Todas las Sucursales)</span>
+        }
+    </div>
+
+    <div style="text-align: right; background: rgba(16, 185, 129, 0.1); padding: 1rem 2rem; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.25);">
+        <div style="font-size: 0.85rem; opacity: 0.8;">@(currentBranch != null ? $"Saldo Caja Central ({currentBranch.Code})" : "Saldo Global Consolidado")</div>
+        <div style="font-size: 2rem; font-weight: 700; color: #10b981;">@(((decimal)ViewBag.CurrentBalance).ToString("C2"))</div>
     </div>
 </div>
 
-<div class="glass-panel" style="margin-bottom: 2rem;">
-    <form asp-action="Index" method="get" style="display: flex; gap: 1rem; align-items: flex-end;">
+@if (currentBranch == null && branchBalances.Count > 1)
+{
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+        @foreach (var bb in branchBalances)
+        {
+            var bColor = string.IsNullOrWhiteSpace(bb.Branch.BadgeColor) ? "#3b82f6" : bb.Branch.BadgeColor;
+            <div class="glass-panel" style="padding: 1rem; border-left: 4px solid @bColor;">
+                <div style="font-size: 0.78rem; font-weight: 700; color: @bColor;">@bb.Branch.Code - @bb.Branch.Name</div>
+                <div style="font-size: 1.35rem; font-weight: 700; margin-top: 0.3rem; color: @(bb.Balance >= 0 ? "#10b981" : "#ef4444");">
+                    @bb.Balance.ToString("C2")
+                </div>
+            </div>
+        }
+    </div>
+}
+
+<div class="glass-panel" style="margin-bottom: 1.5rem;">
+    <form asp-action="Index" method="get" style="display: flex; gap: 1rem; align-items: flex-end; flex-wrap: wrap;">
         <div>
-            <label style="display: block; margin-bottom: 0.5rem;">Desde</label>
+            <label style="display: block; margin-bottom: 0.4rem;">Desde</label>
             <input type="date" name="startDate" value="@(ViewBag.StartDate?.ToString("yyyy-MM-dd"))" class="form-control" style="background: rgba(255,255,255,0.05);" />
         </div>
         <div>
-            <label style="display: block; margin-bottom: 0.5rem;">Hasta</label>
+            <label style="display: block; margin-bottom: 0.4rem;">Hasta</label>
             <input type="date" name="endDate" value="@(ViewBag.EndDate?.ToString("yyyy-MM-dd"))" class="form-control" style="background: rgba(255,255,255,0.05);" />
         </div>
-        <div>
-            <button type="submit" class="btn-primary" style="padding: 0.8rem 1.5rem;">Filtrar</button>
-            <a asp-action="Index" class="btn-secondary" style="padding: 0.8rem 1.5rem;">Limpiar</a>
+        <div style="display: flex; gap: 0.5rem;">
+            <button type="submit" class="btn-primary" style="padding: 0.75rem 1.4rem;">Filtrar</button>
+            <a asp-action="Index" class="btn-secondary" style="padding: 0.75rem 1.4rem;">Limpiar</a>
         </div>
     </form>
 </div>
 
 <div class="glass-panel">
-    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem;">
+    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.25rem; flex-wrap: wrap; gap: 0.75rem;">
         <h3 style="margin: 0;">Historial de Movimientos</h3>
-        <button type="button" class="btn-primary" onclick="document.getElementById('manualMovementModal').style.display='block'">+ Ajuste Manual</button>
+        <div style="display: flex; gap: 0.5rem;">
+            @if (branches.Count > 1)
+            {
+                <button type="button" class="btn-secondary" onclick="document.getElementById('transferCashModal').style.display='flex'">
+                    <i class="fa-solid fa-money-bill-transfer"></i> Transferir Efectivo entre Sucursales
+                </button>
+            }
+            <button type="button" class="btn-primary" onclick="document.getElementById('manualMovementModal').style.display='flex'">+ Ajuste Manual</button>
+        </div>
     </div>
 
     <table class="table">
         <thead>
             <tr>
                 <th>Fecha y Hora</th>
+                <th>Sucursal</th>
                 <th>Tipo</th>
                 <th>Concepto</th>
                 <th>Usuario</th>
@@ -49,8 +90,19 @@
         <tbody>
             @foreach (var item in Model)
             {
+                var c = item.Branch != null && !string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? item.Branch.BadgeColor : "#3b82f6";
                 <tr>
                     <td>@item.Date.ToString("dd/MM/yyyy HH:mm")</td>
+                    <td>
+                        @if (item.Branch != null)
+                        {
+                            <span style="padding: 0.15rem 0.45rem; border-radius: 5px; font-size: 0.76rem; font-weight: 700; background: @(c)22; color: @c;">@item.Branch.Code</span>
+                        }
+                        else
+                        {
+                            <span style="opacity: 0.5;">-</span>
+                        }
+                    </td>
                     <td>
                         @if (item.Type == "Ingreso")
                         {
@@ -70,7 +122,7 @@
             }
             @if (!Model.Any())
             {
-                <tr><td colspan="5" style="text-align: center; opacity: 0.5; padding: 2rem;">No hay movimientos registrados en este período.</td></tr>
+                <tr><td colspan="6" style="text-align: center; opacity: 0.5; padding: 2rem;">No hay movimientos registrados en este período.</td></tr>
             }
         </tbody>
     </table>
@@ -78,23 +130,33 @@
 
 <!-- Modal Movimiento Manual -->
 <div id="manualMovementModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; align-items: center; justify-content: center;">
-    <div class="glass-panel" style="width: 400px; padding: 2rem;">
-        <h3 style="margin-top: 0; margin-bottom: 1.5rem;">Registrar Ajuste Manual</h3>
+    <div class="glass-panel" style="width: 420px; padding: 2rem;">
+        <h3 style="margin-top: 0; margin-bottom: 1.25rem;">Registrar Ajuste Manual</h3>
         <form asp-action="CreateMovement" method="post">
+            @Html.AntiForgeryToken()
+            <div style="margin-bottom: 1rem;">
+                <label>Sucursal</label>
+                <select name="BranchId" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required>
+                    @foreach (var b in branches)
+                    {
+                        <option value="@b.Id" selected="@(b.Id == defaultBranchId ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
             <div style="margin-bottom: 1rem;">
                 <label>Tipo de Movimiento</label>
-                <select name="Type" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; padding: 0.8rem; margin-top: 0.5rem;" required>
+                <select name="Type" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required>
                     <option value="Ingreso">Ingreso (Aporte, Depósito a Caja)</option>
                     <option value="Egreso">Egreso (Retiro manual, Faltante)</option>
                 </select>
             </div>
             <div style="margin-bottom: 1rem;">
                 <label>Monto</label>
-                <input type="number" name="Amount" step="0.01" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; padding: 0.8rem; margin-top: 0.5rem;" required />
+                <input type="number" name="Amount" step="0.01" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required />
             </div>
             <div style="margin-bottom: 1.5rem;">
                 <label>Concepto</label>
-                <input type="text" name="Concept" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; padding: 0.8rem; margin-top: 0.5rem;" required />
+                <input type="text" name="Concept" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required />
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 1rem;">
                 <button type="button" class="btn-secondary" onclick="document.getElementById('manualMovementModal').style.display='none'">Cancelar</button>
@@ -103,8 +165,45 @@
         </form>
     </div>
 </div>
-<script>
-    document.getElementById('manualMovementModal').style.display = 'none';
-</script>
-<style>.badge { padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; }</style>
 
+<!-- Modal Transferencia de Efectivo -->
+<div id="transferCashModal" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.8); z-index: 1000; align-items: center; justify-content: center;">
+    <div class="glass-panel" style="width: 440px; padding: 2rem;">
+        <h3 style="margin-top: 0; margin-bottom: 1.25rem;"><i class="fa-solid fa-money-bill-transfer" style="color: #38bdf8;"></i> Transferir Efectivo entre Sucursales</h3>
+        <form asp-action="TransferCash" method="post">
+            @Html.AntiForgeryToken()
+            <div style="margin-bottom: 1rem;">
+                <label>Sucursal Origen (Egreso)</label>
+                <select name="originBranchId" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required>
+                    @foreach (var b in branches)
+                    {
+                        <option value="@b.Id" selected="@(b.Id == defaultBranchId ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+            <div style="margin-bottom: 1rem;">
+                <label>Sucursal Destino (Ingreso)</label>
+                <select name="destinationBranchId" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required>
+                    @foreach (var b in branches)
+                    {
+                        <option value="@b.Id" selected="@(b.Id != defaultBranchId ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+            <div style="margin-bottom: 1rem;">
+                <label>Monto ($)</label>
+                <input type="number" name="amount" step="0.01" min="0.01" class="form-control" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" required />
+            </div>
+            <div style="margin-bottom: 1.5rem;">
+                <label>Observación (Opcional)</label>
+                <input type="text" name="concept" class="form-control" placeholder="Ej. Rendición recaudación semanal" style="background: rgba(0,0,0,0.3); width: 100%; margin-top: 0.4rem;" />
+            </div>
+            <div style="display: flex; justify-content: flex-end; gap: 1rem;">
+                <button type="button" class="btn-secondary" onclick="document.getElementById('transferCashModal').style.display='none'">Cancelar</button>
+                <button type="submit" class="btn-primary">Confirmar Transferencia</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<style>.badge { padding: 0.3rem 0.6rem; border-radius: 6px; font-size: 0.8rem; font-weight: 600; }</style>

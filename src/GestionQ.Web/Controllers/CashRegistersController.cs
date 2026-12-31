@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 
 using GestionQ.Domain.Constants;
 
@@ -16,12 +17,18 @@ namespace GestionQ.Web.Controllers
         private readonly ApplicationDbContext _context;
         private readonly UserManager<IdentityUser> _userManager;
         private readonly ILogger<CashRegistersController> _logger;
+        private readonly IBranchContextService _branchContext;
 
-        public CashRegistersController(ApplicationDbContext context, UserManager<IdentityUser> userManager, ILogger<CashRegistersController> logger)
+        public CashRegistersController(
+            ApplicationDbContext context,
+            UserManager<IdentityUser> userManager,
+            ILogger<CashRegistersController> logger,
+            IBranchContextService branchContext)
         {
             _context = context;
             _userManager = userManager;
             _logger = logger;
+            _branchContext = branchContext;
         }
 
         public async Task<IActionResult> Index()
@@ -30,40 +37,40 @@ namespace GestionQ.Web.Controllers
             if (user == null) return NotFound();
 
             bool isAdmin = User.IsInRole("Admin");
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
 
-            var query = _context.CashRegisters.Include(c => c.User).AsQueryable();
+            var query = _context.CashRegisters
+                .Include(c => c.User)
+                .Include(c => c.Branch)
+                .Include(c => c.PointOfSale)
+                .AsQueryable();
+
+            if (currentBranchId.HasValue)
+            {
+                query = query.Where(c => c.BranchId == currentBranchId.Value);
+            }
 
             if (!isAdmin)
             {
                 query = query.Where(c => c.UserId == user.Id);
             }
 
-            var list = await query.OrderByDescending(c => c.OpeningDate).ToListAsync();
+            var list = await query.OrderByDescending(c => c.OpeningDate).Take(150).ToListAsync();
 
-            // Check if current user has an open register
-            var openRegister = await _context.CashRegisters
-                .FirstOrDefaultAsync(c => c.UserId == user.Id && c.ClosingDate == null);
-            ViewBag.HasOpenRegister = openRegister != null;
-            if (openRegister != null) ViewBag.OpenRegisterId = openRegister.Id;
-            
-            bool canClose = false;
-            if (openRegister != null)
-            {
-                var terminalPosIdStr = Request.Cookies["TerminalPOSId"];
-                if (!string.IsNullOrEmpty(terminalPosIdStr) && int.TryParse(terminalPosIdStr, out int posId))
-                {
-                    if (openRegister.PointOfSaleId == posId)
-                    {
-                        canClose = true;
-                    }
-                }
-            }
-            ViewBag.CanCloseRegister = canClose;
+            ViewBag.HasOpenRegister = false;
+            ViewBag.CanCloseRegister = false;
 
             return View(list);
         }
 
-        public async Task<IActionResult> Open()
+        public IActionResult Open()
+        {
+            TempData["Message"] = "La apertura y cierre de turnos de caja se realiza desde la aplicación Caja POS.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        [NonAction]
+        public async Task<IActionResult> OpenLegacy()
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return NotFound();
@@ -125,8 +132,10 @@ namespace GestionQ.Web.Controllers
                 return RedirectToAction(nameof(Index));
             }
 
+            var posForOpen = await _context.PointsOfSale.AsNoTracking().FirstOrDefaultAsync(p => p.Id == posId);
             model.UserId = user.Id;
             model.PointOfSaleId = posId;
+            model.BranchId = posForOpen?.BranchId;
             model.OpeningDate = DateTime.Now;
 
             _context.CashRegisters.Add(model);
@@ -262,6 +271,9 @@ namespace GestionQ.Web.Controllers
                 _context.CashRegisters.Update(register);
                 
                 // --- INTEGRACIÓN CAJA CENTRAL ---
+                int? cashBranchId = register.BranchId
+                    ?? (await _context.PointsOfSale.Where(p => p.Id == register.PointOfSaleId).Select(p => p.BranchId).FirstOrDefaultAsync());
+
                 // Efectivo neto = FinalCashBalance - InitialBalance (lo que efectivamente rindió de ganancia/perdida)
                 decimal netoEfectivo = (register.FinalCashBalance ?? 0m) - register.InitialBalance;
                 if (netoEfectivo > 0)
@@ -273,7 +285,8 @@ namespace GestionQ.Web.Controllers
                         Amount = netoEfectivo,
                         Concept = $"Rendición Caja #{register.Id} - Efectivo",
                         UserId = user.Id,
-                        SourceCashRegisterId = register.Id
+                        SourceCashRegisterId = register.Id,
+                        BranchId = cashBranchId
                     });
                 }
                 else if (netoEfectivo < 0)
@@ -285,7 +298,8 @@ namespace GestionQ.Web.Controllers
                         Amount = Math.Abs(netoEfectivo),
                         Concept = $"Faltante/Retiro Caja #{register.Id} - Efectivo",
                         UserId = user.Id,
-                        SourceCashRegisterId = register.Id
+                        SourceCashRegisterId = register.Id,
+                        BranchId = cashBranchId
                     });
                 }
 
@@ -307,7 +321,8 @@ namespace GestionQ.Web.Controllers
                         Amount = pago.Total,
                         Concept = $"Rendición Caja #{register.Id} - {pago.Metodo}",
                         UserId = user.Id,
-                        SourceCashRegisterId = register.Id
+                        SourceCashRegisterId = register.Id,
+                        BranchId = cashBranchId
                     });
                 }
 

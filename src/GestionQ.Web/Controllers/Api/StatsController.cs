@@ -104,6 +104,9 @@ namespace GestionQ.Web.Controllers.Api
                   {
                       date = s.Date,
                       totalAmount = s.TotalAmount,
+                      branchId = s.BranchId,
+                      branchCode = s.Branch != null ? s.Branch.Code : null,
+                      branchName = s.Branch != null ? s.Branch.Name : null,
                       items = s.Items.Select(i => new { 
                           productId = i.ProductId, 
                           name = i.Product.Name, 

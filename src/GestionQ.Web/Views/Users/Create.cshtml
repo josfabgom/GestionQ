@@ -37,6 +37,17 @@
             <input asp-for="Pin" type="number" maxlength="4" class="form-control" placeholder="Ej: 1234" />
             <span asp-validation-for="Pin" class="text-danger"></span>
         </div>
+        <div class="form-group" style="margin-top: 1rem;">
+            <label style="color: #f59e0b; font-weight: 600;">Sucursales Asignadas</label>
+            <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.4rem;">Dejar sin tildar para acceso a todas las sucursales.</div>
+            @foreach (var br in (ViewBag.Branches as List<GestionQ.Domain.Entities.Branch> ?? new()))
+            {
+                <label style="display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem; cursor: pointer;">
+                    <input type="checkbox" name="SelectedBranchIds" value="@br.Id" />
+                    <span>@br.Code - @br.Name</span>
+                </label>
+            }
+        </div>
         <div class="form-group" style="margin-top: 1.5rem; display: flex; gap: 1rem;">
             <button type="submit" class="btn-primary">Registrar Usuario</button>
             <a asp-action="Index" class="btn-secondary">Volver</a>

@@ -1,0 +1,115 @@
+@model GestionQ.Domain.Entities.Branch
+@{
+    ViewData["Title"] = "Nueva Sucursal";
+    var existingBranches = ViewBag.ExistingBranches as List<GestionQ.Domain.Entities.Branch> ?? new();
+}
+
+<h1 class="page-title"><i class="fa-solid fa-store" style="color: #38bdf8;"></i> Nueva Sucursal</h1>
+
+<div class="glass-panel" style="max-width: 720px;">
+    <form asp-action="Create" method="post">
+        @Html.AntiForgeryToken()
+        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom: 1rem;"></div>
+
+        <h3 style="margin-bottom: 1rem; color: #38bdf8; font-size: 1.1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem;">
+            1. Identificación de la Sucursal
+        </h3>
+
+        <div style="display: grid; grid-template-columns: 1fr 2fr 120px; gap: 1rem;">
+            <div class="form-group">
+                <label asp-for="Code" class="control-label">Código Único *</label>
+                <input asp-for="Code" class="form-control" placeholder="SUC-02" required style="text-transform: uppercase; font-weight: 700;" />
+                <span asp-validation-for="Code" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="Name" class="control-label">Nombre de Sucursal *</label>
+                <input asp-for="Name" class="form-control" placeholder="Ej. Sucursal Centro, Local Norte..." required />
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="BadgeColor" class="control-label">Color</label>
+                <input asp-for="BadgeColor" type="color" class="form-control" style="height: 42px; padding: 4px; cursor: pointer;" />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="FantasyName" class="control-label">Nombre de Fantasía (Ticket/Factura)</label>
+                <input asp-for="FantasyName" class="form-control" placeholder="Opcional (si difiere del general)" />
+            </div>
+            <div class="form-group">
+                <label asp-for="City" class="control-label">Ciudad / Localidad</label>
+                <input asp-for="City" class="form-control" placeholder="Ej. Posadas, Misiones" />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="Address" class="control-label">Domicilio Comercial</label>
+                <input asp-for="Address" class="form-control" placeholder="Se imprime en tickets y facturas de esta sucursal" />
+            </div>
+            <div class="form-group">
+                <label asp-for="Phone" class="control-label">Teléfono</label>
+                <input asp-for="Phone" class="form-control" placeholder="Ej. 3764-..." />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="Email" class="control-label">Email de Sucursal</label>
+                <input asp-for="Email" type="email" class="form-control" />
+            </div>
+            <div class="form-group" style="display: flex; align-items: flex-end; padding-bottom: 0.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                    <input asp-for="IsWarehouseOnly" type="checkbox" />
+                    <span>Es solo Depósito (sin ventas directas)</span>
+                </label>
+            </div>
+        </div>
+
+        <h3 style="margin-top: 2rem; margin-bottom: 1rem; color: #10b981; font-size: 1.1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem;">
+            2. Inicialización de Lista de Precios y Stock
+        </h3>
+        <p style="font-size: 0.85rem; color: var(--text-muted); margin-bottom: 1rem;">
+            El stock de la nueva sucursal comenzará en <strong>0</strong> (luego podés cargar compras o transferir stock desde Casa Central). Elegí cómo inicializar su lista de precios:
+        </p>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr 160px; gap: 1rem; align-items: end;">
+            <div class="form-group">
+                <label class="control-label">Modo de Precios Iniciales</label>
+                <select name="priceInitMode" id="priceInitMode" class="form-control" onchange="toggleCopyOptions()">
+                    <option value="copy" selected>Copiar precios de otra sucursal</option>
+                    <option value="zero">Iniciar todos los precios en $0</option>
+                </select>
+            </div>
+            <div class="form-group" id="sourceBranchGroup">
+                <label class="control-label">Copiar precios desde</label>
+                <select name="sourceBranchId" class="form-control">
+                    @foreach (var b in existingBranches)
+                    {
+                        <option value="@b.Id">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group" id="adjustGroup">
+                <label class="control-label">Ajuste (%)</label>
+                <input type="number" step="0.5" name="priceAdjustmentPercent" value="0" class="form-control" />
+            </div>
+        </div>
+
+        <div style="margin-top: 2rem; display: flex; gap: 1rem;">
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-check"></i> Crear Sucursal</button>
+            <a asp-action="Index" class="btn-secondary">Cancelar</a>
+        </div>
+    </form>
+</div>
+
+@section Scripts {
+    <script>
+        function toggleCopyOptions() {
+            const mode = document.getElementById('priceInitMode').value;
+            document.getElementById('sourceBranchGroup').style.display = mode === 'copy' ? 'block' : 'none';
+            document.getElementById('adjustGroup').style.display = mode === 'copy' ? 'block' : 'none';
+        }
+    </script>
+}

@@ -43,6 +43,14 @@ namespace GestionQ.Domain.Entities
         [Display(Name = "Sincronizar Clientes")]
         public bool SyncCustomers { get; set; } = true;
 
+        [Display(Name = "Sucursal")]
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
+
+        [StringLength(100)]
+        [Display(Name = "Token de Seguridad POS")]
+        public string? ApiToken { get; set; }
+
         public List<CashRegister> CashRegisters { get; set; } = new();
         public List<Sale> Sales { get; set; } = new();
     }

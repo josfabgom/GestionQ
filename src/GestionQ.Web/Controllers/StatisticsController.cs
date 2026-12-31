@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using GestionQ.Domain.Constants;
 using ClosedXML.Excel;
@@ -17,10 +18,12 @@ namespace GestionQ.Web.Controllers
     public class StatisticsController : Controller
     {
         private readonly ApplicationDbContext _context;
+        private readonly IBranchContextService _branchContext;
 
-        public StatisticsController(ApplicationDbContext context)
+        public StatisticsController(ApplicationDbContext context, IBranchContextService branchContext)
         {
             _context = context;
+            _branchContext = branchContext;
         }
 
         public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate)
@@ -31,6 +34,7 @@ namespace GestionQ.Web.Controllers
             
             // Adjust end date to include the whole day (up to 23:59:59)
             var endAdjusted = end.Date.AddDays(1).AddTicks(-1);
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
 
             var viewModel = new StatisticsViewModel
             {
@@ -52,6 +56,11 @@ namespace GestionQ.Web.Controllers
                 .Include(s => s.Payments)
                 .ThenInclude(p => p.PaymentMethod)
                 .Where(s => s.Date >= start && s.Date <= endAdjusted && !s.IsCancelled);
+
+            if (currentBranchId.HasValue)
+            {
+                salesQuery = salesQuery.Where(s => s.BranchId == currentBranchId.Value);
+            }
 
             var sales = await salesQuery.ToListAsync();
 

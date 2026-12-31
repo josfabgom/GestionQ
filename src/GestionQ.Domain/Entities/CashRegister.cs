@@ -38,6 +38,9 @@ namespace GestionQ.Domain.Entities
         public int? PointOfSaleId { get; set; }
         public PointOfSale? PointOfSale { get; set; }
 
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
+
         public List<Sale> Sales { get; set; } = new();
         public List<CashRegisterMovement> Movements { get; set; } = new();
     }

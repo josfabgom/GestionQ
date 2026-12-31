@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 using GestionQ.Infrastructure.Services;
 
 using Microsoft.AspNetCore.Identity;
@@ -18,19 +19,25 @@ namespace GestionQ.Web.Controllers
         private readonly IConfiguration _config;
         private readonly IMercadoPagoService _mpService;
         private readonly IElectronicInvoicingService _electronicInvoicingService;
+        private readonly IBranchContextService _branchContext;
+        private readonly IStockService _stockService;
 
         public SalesController(
             ApplicationDbContext context, 
             UserManager<IdentityUser> userManager, 
             IConfiguration config,
             IMercadoPagoService mpService,
-            IElectronicInvoicingService electronicInvoicingService)
+            IElectronicInvoicingService electronicInvoicingService,
+            IBranchContextService branchContext,
+            IStockService stockService)
         {
             _context = context;
             _userManager = userManager;
             _config = config;
             _mpService = mpService;
             _electronicInvoicingService = electronicInvoicingService;
+            _branchContext = branchContext;
+            _stockService = stockService;
         }
 
         public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? customerName, string? ticketNumber)
@@ -42,11 +49,19 @@ namespace GestionQ.Web.Controllers
                 endDate = DateTime.Today;
             }
 
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
+
             var query = _context.Sales
                 .Include(s => s.Customer)
                 .Include(s => s.PointOfSale)
+                .Include(s => s.Branch)
                 .Include(s => s.ElectronicInvoice)
                 .AsQueryable();
+
+            if (currentBranchId.HasValue)
+            {
+                query = query.Where(s => s.BranchId == currentBranchId.Value);
+            }
 
             if (startDate.HasValue)
             {
@@ -101,7 +116,14 @@ namespace GestionQ.Web.Controllers
             return View(sales);
         }
 
-        public async Task<IActionResult> Create()
+        public IActionResult Create()
+        {
+            TempData["Message"] = "Las ventas de mostrador se realizan exclusivamente desde la aplicación Caja POS.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        [NonAction]
+        public async Task<IActionResult> CreateLegacy()
         {
             var user = await _userManager.GetUserAsync(User);
             if (user == null) return NotFound();
@@ -176,6 +198,10 @@ namespace GestionQ.Web.Controllers
                     return BadRequest($"Conflicto de Terminal: Estás intentando vender desde '{currentPos?.Name ?? "Desconocida"}', pero tu caja abierta pertenece a '{openedPos?.Name ?? "Otra Terminal"}'. Por favor, vuelve a la PC original o cierra tu caja actual para abrir una nueva aquí.");
                 }
 
+                int saleBranchId = openRegister.BranchId
+                    ?? (await _context.PointsOfSale.Where(p => p.Id == openRegister.PointOfSaleId).Select(p => p.BranchId).FirstOrDefaultAsync())
+                    ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+
                 decimal subtotalBruto = 0;
                 decimal totalPromoDiscounts = 0;
                 var saleItems = new List<SaleItem>();
@@ -185,7 +211,11 @@ namespace GestionQ.Web.Controllers
                     var product = await _context.Products.FindAsync(item.ProductId);
                     if (product == null) return BadRequest("Producto no encontrado");
 
-                    decimal price = product.Price;
+                    var bp = !product.IsDepartment
+                        ? await _stockService.GetOrCreateBranchProductAsync(saleBranchId, product.Id)
+                        : null;
+
+                    decimal price = bp != null ? bp.Price : product.Price;
                     string? customName = null;
 
                     if (product.IsDepartment)
@@ -195,8 +225,9 @@ namespace GestionQ.Web.Controllers
                     }
                     else
                     {
-                        if (product.Stock < item.Quantity)
-                            return BadRequest($"Stock insuficiente para {product.Name}");
+                        decimal availableStock = bp?.Stock ?? product.Stock;
+                        if (availableStock < item.Quantity)
+                            return BadRequest($"Stock insuficiente en la sucursal para {product.Name}");
                     }
 
                     var itemBruto = price * item.Quantity;
@@ -214,21 +245,13 @@ namespace GestionQ.Web.Controllers
 
                     if (!product.IsDepartment)
                     {
-                        decimal previousStock = product.Stock;
-                        product.Stock -= item.Quantity;
-                        _context.Products.Update(product);
-
-                        // Record Stock Movement
-                        _context.StockMovements.Add(new StockMovement
-                        {
-                            Date = DateTime.Now,
-                            ProductId = product.Id,
-                            Quantity = -item.Quantity,
-                            Type = MovementType.Sale,
-                            Concept = $"Venta de {item.Quantity} un.",
-                            PreviousStock = previousStock,
-                            NewStock = product.Stock
-                        });
+                        await _stockService.AdjustStockAsync(
+                            saleBranchId,
+                            product.Id,
+                            -item.Quantity,
+                            MovementType.Sale,
+                            $"Venta de {item.Quantity} un.",
+                            saveChanges: false);
                     }
                 }
 
@@ -259,6 +282,7 @@ namespace GestionQ.Web.Controllers
                     UserId = user.Id,
                     CashRegisterId = openRegister.Id,
                     PointOfSaleId = openRegister.PointOfSaleId,
+                    BranchId = saleBranchId,
                     RequestElectronicInvoice = model.RequestElectronicInvoice,
                     Items = saleItems,
                     Payments = model.Payments?.Select(p => new SalePayment
@@ -398,25 +422,23 @@ namespace GestionQ.Web.Controllers
             sale.IsCancelled = true;
             sale.CancellationDate = DateTime.Now;
 
-            // Devolver Stock
+            // Devolver Stock en la sucursal de la venta
+            int cancelBranchId = sale.BranchId
+                ?? sale.PointOfSale?.BranchId
+                ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+
             foreach (var item in sale.Items)
             {
                 if (item.Product != null && !item.Product.IsDepartment)
                 {
-                    var previousStock = item.Product.Stock;
-                    item.Product.Stock += item.Quantity;
-
-                    _context.StockMovements.Add(new StockMovement
-                    {
-                        ProductId = item.ProductId,
-                        Quantity = item.Quantity,
-                        Type = MovementType.Return,
-                        Concept = $"Anulación Venta #{sale.FormattedTicketNumber}",
-                        Date = DateTime.Now,
-                        PreviousStock = previousStock,
-                        NewStock = item.Product.Stock,
-                        SaleId = sale.Id
-                    });
+                    await _stockService.AdjustStockAsync(
+                        cancelBranchId,
+                        item.ProductId,
+                        item.Quantity,
+                        MovementType.Return,
+                        $"Anulación Venta #{sale.FormattedTicketNumber}",
+                        saleId: sale.Id,
+                        saveChanges: false);
                 }
             }
 

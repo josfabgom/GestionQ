@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Constants;
+using GestionQ.Web.Services;
 using System.Text.Json;
 
 namespace GestionQ.Web.Controllers
@@ -11,10 +12,12 @@ namespace GestionQ.Web.Controllers
     public class LabelsController : Controller
     {
         private readonly ApplicationDbContext _context;
+        private readonly IBranchContextService _branchContext;
 
-        public LabelsController(ApplicationDbContext context)
+        public LabelsController(ApplicationDbContext context, IBranchContextService branchContext)
         {
             _context = context;
+            _branchContext = branchContext;
         }
 
         [HttpGet]
@@ -75,10 +78,21 @@ namespace GestionQ.Web.Controllers
                     .Where(p => productIds.Contains(p.Id))
                     .ToDictionaryAsync(p => p.Id);
 
+                int activeBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+                var branchProducts = await _context.BranchProducts
+                    .AsNoTracking()
+                    .Where(bp => bp.BranchId == activeBranchId && productIds.Contains(bp.ProductId))
+                    .ToDictionaryAsync(bp => bp.ProductId);
+
                 var presentationIds = queue.Where(q => q.PresentationId.HasValue).Select(q => q.PresentationId.Value).Distinct().ToList();
                 var presentations = await _context.ProductPresentations
                     .Where(p => presentationIds.Contains(p.Id))
                     .ToDictionaryAsync(p => p.Id);
+
+                var branchPresPrices = await _context.BranchPresentationPrices
+                    .AsNoTracking()
+                    .Where(bpp => bpp.BranchId == activeBranchId && presentationIds.Contains(bpp.ProductPresentationId))
+                    .ToDictionaryAsync(bpp => bpp.ProductPresentationId);
 
                 // Load templates
                 var templateSettings = await _context.SystemSettings
@@ -98,15 +112,20 @@ namespace GestionQ.Web.Controllers
                 {
                     if (products.TryGetValue(item.ProductId, out var p))
                     {
+                        decimal effectiveProductPrice = branchProducts.TryGetValue(p.Id, out var bp) ? bp.Price : p.Price;
                         if (item.PresentationId.HasValue && presentations.TryGetValue(item.PresentationId.Value, out var pres))
                         {
+                            decimal effectivePresPrice = branchPresPrices.TryGetValue(pres.Id, out var bpp) && bpp.Price.HasValue
+                                ? bpp.Price.Value
+                                : (pres.Price ?? (effectiveProductPrice * pres.Quantity));
+
                             model.Add(new LabelPrintModel
                             {
                                 Product = p,
                                 Quantity = item.Quantity,
                                 Format = item.Format,
                                 CustomBarcode = pres.Barcode,
-                                CustomPrice = pres.Price ?? (p.Price * pres.Quantity),
+                                CustomPrice = effectivePresPrice,
                                 PresentationName = pres.Name
                             });
                         }
@@ -116,7 +135,8 @@ namespace GestionQ.Web.Controllers
                             {
                                 Product = p,
                                 Quantity = item.Quantity,
-                                Format = item.Format
+                                Format = item.Format,
+                                CustomPrice = effectiveProductPrice
                             });
                         }
                     }
@@ -133,27 +153,30 @@ namespace GestionQ.Web.Controllers
         [HttpGet]
         public async Task<IActionResult> GetPendingLabels()
         {
-            var pendingProducts = await _context.Products
-                .Where(p => p.NeedsLabelPrint && p.IsActive)
-                .Select(p => new {
-                    id = p.Id,
+            int activeBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+
+            var pendingProducts = await _context.BranchProducts
+                .Include(bp => bp.Product)
+                .Where(bp => bp.BranchId == activeBranchId && bp.NeedsLabelPrint && bp.Product != null && bp.Product.IsActive)
+                .Select(bp => new {
+                    id = bp.ProductId,
                     presentationId = (int?)null,
                     isPresentation = false,
-                    internalCode = p.InternalCode.ToString(),
-                    barcode = p.Barcode,
-                    name = p.Name,
-                    price = p.Price
+                    internalCode = bp.Product!.InternalCode.ToString(),
+                    barcode = bp.Product.Barcode,
+                    name = bp.Product.Name,
+                    price = bp.Price
                 })
                 .ToListAsync();
             
             var pendingPresentations = await _context.ProductPresentations
                 .Include(p => p.Product)
-                .Where(p => p.NeedsLabelPrint && p.IsActive)
+                .Where(p => p.NeedsLabelPrint && p.IsActive && p.Product != null)
                 .Select(p => new {
                     id = p.ProductId,
                     presentationId = (int?)p.Id,
                     isPresentation = true,
-                    internalCode = p.Product.InternalCode.ToString(),
+                    internalCode = p.Product!.InternalCode.ToString(),
                     barcode = p.Barcode,
                     name = $"{p.Product.Name} ({p.Name})",
                     price = p.Price ?? (p.Product.Price * p.Quantity)
@@ -174,17 +197,32 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> ClearPendingStatus([FromBody] ClearPendingRequest request)
         {
             if (request == null) return Ok();
+            int activeBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
 
             if (request.ProductIds.Any())
             {
-                var productsToClear = await _context.Products.Where(p => request.ProductIds.Contains(p.Id)).ToListAsync();
-                foreach (var p in productsToClear) p.NeedsLabelPrint = false;
+                var bpToClear = await _context.BranchProducts
+                    .Where(bp => bp.BranchId == activeBranchId && request.ProductIds.Contains(bp.ProductId))
+                    .ToListAsync();
+                foreach (var bp in bpToClear) bp.NeedsLabelPrint = false;
+
+                var branch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == activeBranchId);
+                if (branch?.IsMainBranch == true)
+                {
+                    var productsToClear = await _context.Products.Where(p => request.ProductIds.Contains(p.Id)).ToListAsync();
+                    foreach (var p in productsToClear) p.NeedsLabelPrint = false;
+                }
             }
 
             if (request.PresentationIds.Any())
             {
                 var presToClear = await _context.ProductPresentations.Where(p => request.PresentationIds.Contains(p.Id)).ToListAsync();
                 foreach (var p in presToClear) p.NeedsLabelPrint = false;
+
+                var bppToClear = await _context.BranchPresentationPrices
+                    .Where(bpp => bpp.BranchId == activeBranchId && request.PresentationIds.Contains(bpp.ProductPresentationId))
+                    .ToListAsync();
+                foreach (var bpp in bppToClear) bpp.NeedsLabelPrint = false;
             }
 
             await _context.SaveChangesAsync();

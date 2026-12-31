@@ -21,5 +21,8 @@ namespace GestionQ.Domain.Entities
         public DateTime DateChanged { get; set; }
         
         public DateTime? DateSentToPos { get; set; }
+
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
     }
 }

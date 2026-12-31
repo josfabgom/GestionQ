@@ -1,0 +1,140 @@
+@model GestionQ.Domain.Entities.StockTransfer
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = $"Transferencia {Model.TransferNumber}";
+    var statusColor = Model.Status switch
+    {
+        StockTransferStatus.InTransit => "#f59e0b",
+        StockTransferStatus.Received => "#10b981",
+        StockTransferStatus.Cancelled => "#ef4444",
+        _ => "#94a3b8"
+    };
+    var statusLabel = Model.Status switch
+    {
+        StockTransferStatus.InTransit => "En Tránsito",
+        StockTransferStatus.Received => "Recibido",
+        StockTransferStatus.Cancelled => "Anulado",
+        _ => "Borrador"
+    };
+}
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;">Remito @Model.TransferNumber</h1>
+        <div style="margin-top: 0.35rem; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+            <span style="padding: 0.25rem 0.7rem; border-radius: 20px; font-size: 0.82rem; font-weight: 700; background: @(statusColor)22; color: @statusColor;">@statusLabel</span>
+            <span style="color: var(--text-muted); font-size: 0.88rem;">Fecha: @Model.Date.ToString("dd/MM/yyyy HH:mm")</span>
+            @if (Model.ReceivedDate.HasValue)
+            {
+                <span style="color: #10b981; font-size: 0.88rem;">Recibido: @Model.ReceivedDate.Value.ToString("dd/MM/yyyy HH:mm")</span>
+            }
+        </div>
+    </div>
+    <div style="display: flex; gap: 0.5rem;">
+        <a asp-action="RemitoPdf" asp-route-id="@Model.Id" target="_blank" class="btn-secondary">
+            <i class="fa-solid fa-file-pdf" style="color: #ef4444;"></i> Imprimir Remito PDF
+        </a>
+        <a asp-action="Index" class="btn-secondary">Volver</a>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-bottom: 1.25rem;">
+    <div class="glass-panel" style="padding: 1rem;">
+        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Sucursal Origen</div>
+        <div style="font-size: 1.15rem; font-weight: 700; margin-top: 0.2rem;">@Model.OriginBranch?.Code - @Model.OriginBranch?.Name</div>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">@Model.OriginBranch?.Address</div>
+    </div>
+    <div class="glass-panel" style="padding: 1rem;">
+        <div style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase;">Sucursal Destino</div>
+        <div style="font-size: 1.15rem; font-weight: 700; margin-top: 0.2rem;">@Model.DestinationBranch?.Code - @Model.DestinationBranch?.Name</div>
+        <div style="font-size: 0.85rem; color: var(--text-muted);">@Model.DestinationBranch?.Address</div>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(Model.Notes))
+{
+    <div class="glass-panel" style="padding: 0.9rem 1.2rem; margin-bottom: 1.25rem;">
+        <strong>Observaciones:</strong> @Model.Notes
+    </div>
+}
+
+<div class="glass-panel">
+    @if (Model.Status == StockTransferStatus.InTransit)
+    {
+        <form asp-action="Receive" asp-route-id="@Model.Id" method="post">
+            @Html.AntiForgeryToken()
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Producto</th>
+                        <th style="text-align: right;">Enviado</th>
+                        <th style="width: 170px;">Cantidad Recibida</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @{ int idx = 0; }
+                    @foreach (var item in Model.Items)
+                    {
+                        <tr>
+                            <td>@item.Product?.InternalCode</td>
+                            <td style="font-weight: 600;">@item.Product?.Name</td>
+                            <td style="text-align: right;">@item.SentQuantity.ToString("N2")</td>
+                            <td>
+                                <input type="hidden" name="items[@idx].ItemId" value="@item.Id" />
+                                <input type="number" step="0.01" min="0" name="items[@idx].ReceivedQuantity" value="@item.SentQuantity.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" class="form-control" />
+                            </td>
+                        </tr>
+                        idx++;
+                    }
+                </tbody>
+            </table>
+            <div style="display: flex; gap: 1rem; margin-top: 1.5rem;">
+                <button type="submit" class="btn-primary" onclick="return confirm('¿Confirmar recepción de mercadería e ingresar stock en sucursal destino?');">
+                    <i class="fa-solid fa-box-open"></i> Confirmar Recepción en Destino
+                </button>
+            </div>
+        </form>
+    }
+    else
+    {
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Código</th>
+                    <th>Producto</th>
+                    <th style="text-align: right;">Enviado</th>
+                    <th style="text-align: right;">Recibido</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in Model.Items)
+                {
+                    <tr>
+                        <td>@item.Product?.InternalCode</td>
+                        <td style="font-weight: 600;">@item.Product?.Name</td>
+                        <td style="text-align: right;">@item.SentQuantity.ToString("N2")</td>
+                        <td style="text-align: right; color: #10b981; font-weight: 600;">@(item.ReceivedQuantity?.ToString("N2") ?? "-")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <div style="display: flex; gap: 0.75rem; margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+        @if (Model.Status == StockTransferStatus.Draft)
+        {
+            <form asp-action="Dispatch" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('¿Despachar transferencia? Se descontará stock de la sucursal origen.');">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-primary"><i class="fa-solid fa-paper-plane"></i> Despachar Ahora</button>
+            </form>
+        }
+        @if (Model.Status == StockTransferStatus.Draft || Model.Status == StockTransferStatus.InTransit)
+        {
+            <form asp-action="Cancel" asp-route-id="@Model.Id" method="post" onsubmit="return confirm('¿Anular esta transferencia? Si estaba en tránsito se reintegrará el stock a la sucursal origen.');">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-danger"><i class="fa-solid fa-ban"></i> Anular Transferencia</button>
+            </form>
+        }
+    </div>
+</div>

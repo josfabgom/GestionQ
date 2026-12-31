@@ -1,36 +1,138 @@
+@using GestionQ.Web.Controllers
 @{
     ViewData["Title"] = "Dashboard";
+    var currentBranch = ViewBag.CurrentBranch as GestionQ.Domain.Entities.Branch;
+    var branchComparison = ViewBag.BranchComparison as List<HomeController.BranchSummaryRow> ?? new();
 }
 
-<h1 class="page-title">Bienvenido a GestionQ</h1>
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;">Bienvenido a GestionQ</h1>
+        @if (currentBranch != null)
+        {
+            var c = string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? "#3b82f6" : currentBranch.BadgeColor;
+            <div style="margin-top: 0.3rem;">
+                <span style="padding: 0.2rem 0.65rem; border-radius: 6px; font-size: 0.85rem; font-weight: 700; background: @(c)22; color: @c; border: 1px solid @(c)55;">
+                    @currentBranch.Code - @currentBranch.Name
+                </span>
+            </div>
+        }
+        else
+        {
+            <div style="color: #38bdf8; font-size: 0.9rem; margin-top: 0.25rem; font-weight: 600;">
+                Vista Global Consolidada (Todas las Sucursales)
+            </div>
+        }
+    </div>
+    <div style="display: flex; gap: 0.5rem;">
+        <a asp-controller="Branches" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-store"></i> Sucursales</a>
+        <a asp-controller="StockTransfers" asp-action="Create" class="btn-secondary"><i class="fa-solid fa-right-left"></i> Transferir Stock</a>
+    </div>
+</div>
 
-<h2 style="margin-top: 1rem; margin-bottom: 1.5rem;">Acciones Rápidas</h2>
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.75rem;">
+    <div class="glass-panel" style="padding: 1.15rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Ventas Hoy</div>
+        <div style="font-size: 1.55rem; font-weight: 700; color: #10b981;">@(((decimal)(ViewBag.SalesToday ?? 0m)).ToString("C2"))</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.15rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Ventas del Mes</div>
+        <div style="font-size: 1.55rem; font-weight: 700; color: #38bdf8;">@(((decimal)(ViewBag.SalesMonth ?? 0m)).ToString("C2"))</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.15rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Saldo Caja Central</div>
+        <div style="font-size: 1.55rem; font-weight: 700; color: #fbbf24;">@(((decimal)(ViewBag.CentralCashBalance ?? 0m)).ToString("C2"))</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.15rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Stock Valorizado</div>
+        <div style="font-size: 1.55rem; font-weight: 700; color: #a78bfa;">@(((decimal)(ViewBag.TotalStockValue ?? 0m)).ToString("C0"))</div>
+    </div>
+</div>
+
+@if (currentBranch == null && branchComparison.Count > 1)
+{
+    <div class="glass-panel" style="margin-bottom: 1.75rem;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h2 style="margin: 0; font-size: 1.15rem;"><i class="fa-solid fa-chart-bar" style="color: #38bdf8;"></i> Comparativo por Sucursal</h2>
+            <a asp-controller="Prices" asp-action="Compare" class="btn-secondary" style="padding: 0.3rem 0.75rem; font-size: 0.82rem;">Comparar Precios</a>
+        </div>
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Sucursal</th>
+                    <th style="text-align: right;">Ventas Hoy</th>
+                    <th style="text-align: right;">Ventas Mes</th>
+                    <th style="text-align: center;">Cajas Abiertas</th>
+                    <th style="text-align: right;">Caja Central</th>
+                    <th style="text-align: right;">Stock Valorizado</th>
+                    <th style="text-align: right;"></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var row in branchComparison)
+                {
+                    var color = string.IsNullOrWhiteSpace(row.Branch.BadgeColor) ? "#3b82f6" : row.Branch.BadgeColor;
+                    <tr>
+                        <td>
+                            <span style="padding: 0.15rem 0.5rem; border-radius: 5px; font-size: 0.78rem; font-weight: 700; background: @(color)22; color: @color;">@row.Branch.Code</span>
+                            <strong style="margin-left: 0.35rem;">@row.Branch.Name</strong>
+                        </td>
+                        <td style="text-align: right; font-weight: 700; color: #10b981;">
+                            @row.SalesToday.ToString("C2")
+                            <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 400;">@row.TicketsToday ticket(s)</div>
+                        </td>
+                        <td style="text-align: right; color: #38bdf8; font-weight: 600;">@row.SalesMonth.ToString("C2")</td>
+                        <td style="text-align: center;">
+                            <span style="color: @(row.OpenRegisters > 0 ? "#fbbf24" : "var(--text-muted)"); font-weight: 600;">@row.OpenRegisters</span>
+                        </td>
+                        <td style="text-align: right; font-weight: 600;">@row.CentralCashBalance.ToString("C2")</td>
+                        <td style="text-align: right; color: #a78bfa;">@row.StockValued.ToString("C0")</td>
+                        <td style="text-align: right;">
+                            <form asp-controller="Branches" asp-action="SetContext" method="post" style="display:inline;">
+                                <input type="hidden" name="branchId" value="@row.Branch.Id" />
+                                <input type="hidden" name="returnUrl" value="/Home/Index" />
+                                <button type="submit" class="btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.78rem;">Operar</button>
+                            </form>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+<h2 style="margin-top: 1rem; margin-bottom: 1.25rem;">Acciones Rápidas</h2>
 
 <div class="settings-grid">
-    <!-- Nueva Venta -->
-    <a asp-controller="Sales" asp-action="Create" class="settings-card">
-        <span class="settings-card-icon" style="color: #10b981;">
-            <i class="fa-solid fa-cart-arrow-down"></i>
+    <a asp-controller="PosControl" asp-action="Index" class="settings-card">
+        <span class="settings-card-icon" style="color: #38bdf8;">
+            <i class="fa-solid fa-desktop"></i>
         </span>
-        <div class="settings-card-title">Nueva Venta</div>
-        <div class="settings-card-desc">Iniciar un nuevo comprobante de venta o facturación.</div>
+        <div class="settings-card-title">Tablero POS</div>
+        <div class="settings-card-desc">Monitorear cajas POS abiertas, ventas en vivo y sincronización de sucursales.</div>
     </a>
 
-    <!-- Nuevo Producto -->
+    <a asp-controller="Prices" asp-action="Index" class="settings-card">
+        <span class="settings-card-icon" style="color: #f59e0b;">
+            <i class="fa-solid fa-tags"></i>
+        </span>
+        <div class="settings-card-title">Listas de Precios</div>
+        <div class="settings-card-desc">Administrar precios individuales o masivos por cada sucursal.</div>
+    </a>
+
     <a asp-controller="Products" asp-action="Create" class="settings-card">
         <span class="settings-card-icon" style="color: #3b82f6;">
             <i class="fa-solid fa-box-open"></i>
         </span>
         <div class="settings-card-title">Nuevo Producto</div>
-        <div class="settings-card-desc">Dar de alta un nuevo artículo o servicio en el catálogo.</div>
+        <div class="settings-card-desc">Dar de alta un nuevo artículo en el catálogo maestro.</div>
     </a>
 
-    <!-- Nuevo Cliente -->
-    <a asp-controller="Customers" asp-action="Create" class="settings-card">
-        <span class="settings-card-icon" style="color: #8b5cf6;">
-            <i class="fa-solid fa-user-plus"></i>
+    <a asp-controller="StockTransfers" asp-action="Create" class="settings-card">
+        <span class="settings-card-icon" style="color: #22d3ee;">
+            <i class="fa-solid fa-right-left"></i>
         </span>
-        <div class="settings-card-title">Nuevo Cliente</div>
-        <div class="settings-card-desc">Registrar un nuevo cliente para seguimiento y cuenta corriente.</div>
+        <div class="settings-card-title">Transferir Mercadería</div>
+        <div class="settings-card-desc">Enviar stock y emitir remito interno entre sucursales.</div>
     </a>
 </div>

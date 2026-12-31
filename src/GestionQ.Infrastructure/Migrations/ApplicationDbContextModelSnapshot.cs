@@ -22,6 +22,161 @@ namespace GestionQ.Infrastructure.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.Branch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Address")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<string>("BadgeColor")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("City")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Email")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("FantasyName")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsMainBranch")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsWarehouseOnly")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("Phone")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("Branches");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.BranchPresentationPrice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("NeedsLabelPrint")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal?>("Price")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProductPresentationId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("ProfitMargin")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductPresentationId");
+
+                    b.HasIndex("BranchId", "ProductPresentationId")
+                        .IsUnique();
+
+                    b.ToTable("BranchPresentationPrices");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.BranchProduct", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("BaseCost")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("InternalTax")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("IsActiveInBranch")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("LastModified")
+                        .HasColumnType("datetime2");
+
+                    b.Property<decimal>("MinimumStock")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<bool>("NeedsLabelPrint")
+                        .HasColumnType("bit");
+
+                    b.Property<decimal>("Price")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("ProfitMargin")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<decimal>("Stock")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("BranchId", "ProductId")
+                        .IsUnique();
+
+                    b.ToTable("BranchProducts");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.CashRegister", b =>
                 {
                     b.Property<int>("Id")
@@ -29,6 +184,9 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("ClosingDate")
                         .HasColumnType("datetime2");
@@ -59,6 +217,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("PointOfSaleId");
 
@@ -139,6 +299,9 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("Amount")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Concept")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -162,6 +325,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("PaymentReceiptId");
 
@@ -548,6 +713,13 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("ApiToken")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Description")
                         .HasColumnType("nvarchar(max)");
 
@@ -586,6 +758,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("bit");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.ToTable("PointsOfSale");
                 });
@@ -686,6 +860,9 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<string>("ChangeDescription")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
@@ -704,6 +881,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("ProductId");
 
@@ -767,6 +946,9 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<decimal>("BaseCost")
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<decimal>("FinalPrice")
                         .HasColumnType("decimal(18,2)");
 
@@ -783,6 +965,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("datetime2");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("ProductId");
 
@@ -856,6 +1040,9 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<DateTime>("Date")
                         .HasColumnType("datetime2");
 
@@ -886,6 +1073,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(1)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("SupplierId");
 
@@ -931,6 +1120,9 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
 
                     b.Property<DateTime?>("CancellationDate")
                         .HasColumnType("datetime2");
@@ -981,6 +1173,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
 
                     b.HasIndex("CashRegisterId");
 
@@ -1071,6 +1265,9 @@ namespace GestionQ.Infrastructure.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Concept")
                         .HasColumnType("nvarchar(max)");
 
@@ -1095,14 +1292,101 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Property<int?>("SaleId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("StockTransferId")
+                        .HasColumnType("int");
+
                     b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("ProductId");
+
+                    b.HasIndex("StockTransferId");
+
+                    b.ToTable("StockMovements");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.StockTransfer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedByUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("Date")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("DestinationBranchId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("OriginBranchId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReceivedByUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("ReceivedDate")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<string>("TransferNumber")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedByUserId");
+
+                    b.HasIndex("DestinationBranchId");
+
+                    b.HasIndex("OriginBranchId");
+
+                    b.HasIndex("ReceivedByUserId");
+
+                    b.ToTable("StockTransfers");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.StockTransferItem", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("ProductId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("ReceivedQuantity")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("SentQuantity")
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("StockTransferId")
                         .HasColumnType("int");
 
                     b.HasKey("Id");
 
                     b.HasIndex("ProductId");
 
-                    b.ToTable("StockMovements");
+                    b.HasIndex("StockTransferId");
+
+                    b.ToTable("StockTransferItems");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.SubCategory", b =>
@@ -1275,6 +1559,34 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("TaxConditions");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.UserBranch", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("UserId", "BranchId")
+                        .IsUnique();
+
+                    b.ToTable("UserBranches");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.VatRate", b =>
@@ -1498,8 +1810,51 @@ namespace GestionQ.Infrastructure.Migrations
                     b.ToTable("AspNetUserTokens", (string)null);
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.BranchPresentationPrice", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany("BranchPresentationPrices")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.ProductPresentation", "ProductPresentation")
+                        .WithMany()
+                        .HasForeignKey("ProductPresentationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("ProductPresentation");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.BranchProduct", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany("BranchProducts")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.Product", "Product")
+                        .WithMany("BranchProducts")
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("Product");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.CashRegister", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.PointOfSale", "PointOfSale")
                         .WithMany("CashRegisters")
                         .HasForeignKey("PointOfSaleId");
@@ -1509,6 +1864,8 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Branch");
 
                     b.Navigation("PointOfSale");
 
@@ -1528,6 +1885,11 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.CentralCashMovement", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.PaymentReceipt", "PaymentReceipt")
                         .WithMany()
                         .HasForeignKey("PaymentReceiptId");
@@ -1539,6 +1901,8 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("PaymentReceipt");
 
@@ -1642,6 +2006,16 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("User");
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.PointOfSale", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany("PointsOfSale")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Branch");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.Product", b =>
                 {
                     b.HasOne("GestionQ.Domain.Entities.SubCategory", "SubCategory")
@@ -1659,11 +2033,18 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.ProductChangeLog", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.Product", "Product")
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Branch");
 
                     b.Navigation("Product");
                 });
@@ -1681,11 +2062,18 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.ProductPrice", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.Product", "Product")
                         .WithMany("PriceHistory")
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Branch");
 
                     b.Navigation("Product");
                 });
@@ -1711,11 +2099,18 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Purchase", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.Supplier", "Supplier")
                         .WithMany("Purchases")
                         .HasForeignKey("SupplierId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.Navigation("Branch");
 
                     b.Navigation("Supplier");
                 });
@@ -1741,6 +2136,11 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Sale", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.CashRegister", "CashRegister")
                         .WithMany("Sales")
                         .HasForeignKey("CashRegisterId");
@@ -1756,6 +2156,8 @@ namespace GestionQ.Infrastructure.Migrations
                     b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
                         .WithMany()
                         .HasForeignKey("UserId");
+
+                    b.Navigation("Branch");
 
                     b.Navigation("CashRegister");
 
@@ -1812,13 +2214,79 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.StockMovement", b =>
                 {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("GestionQ.Domain.Entities.Product", "Product")
                         .WithMany()
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("GestionQ.Domain.Entities.StockTransfer", "StockTransfer")
+                        .WithMany()
+                        .HasForeignKey("StockTransferId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
+
                     b.Navigation("Product");
+
+                    b.Navigation("StockTransfer");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.StockTransfer", b =>
+                {
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "CreatedByUser")
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "DestinationBranch")
+                        .WithMany()
+                        .HasForeignKey("DestinationBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "OriginBranch")
+                        .WithMany()
+                        .HasForeignKey("OriginBranchId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "ReceivedByUser")
+                        .WithMany()
+                        .HasForeignKey("ReceivedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("CreatedByUser");
+
+                    b.Navigation("DestinationBranch");
+
+                    b.Navigation("OriginBranch");
+
+                    b.Navigation("ReceivedByUser");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.StockTransferItem", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Product", "Product")
+                        .WithMany()
+                        .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("GestionQ.Domain.Entities.StockTransfer", "StockTransfer")
+                        .WithMany("Items")
+                        .HasForeignKey("StockTransferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Product");
+
+                    b.Navigation("StockTransfer");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.SubCategory", b =>
@@ -1864,6 +2332,25 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("Purchase");
 
                     b.Navigation("Supplier");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.UserBranch", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany("UserBranches")
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Microsoft.AspNetCore.Identity.IdentityUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Branch");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>
@@ -1917,6 +2404,17 @@ namespace GestionQ.Infrastructure.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.Branch", b =>
+                {
+                    b.Navigation("BranchPresentationPrices");
+
+                    b.Navigation("BranchProducts");
+
+                    b.Navigation("PointsOfSale");
+
+                    b.Navigation("UserBranches");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.CashRegister", b =>
                 {
                     b.Navigation("Movements");
@@ -1938,6 +2436,8 @@ namespace GestionQ.Infrastructure.Migrations
 
             modelBuilder.Entity("GestionQ.Domain.Entities.Product", b =>
                 {
+                    b.Navigation("BranchProducts");
+
                     b.Navigation("Presentations");
 
                     b.Navigation("PriceHistory");
@@ -1960,6 +2460,11 @@ namespace GestionQ.Infrastructure.Migrations
                     b.Navigation("Items");
 
                     b.Navigation("Payments");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.StockTransfer", b =>
+                {
+                    b.Navigation("Items");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.SubCategory", b =>

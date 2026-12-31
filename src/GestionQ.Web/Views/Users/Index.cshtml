@@ -14,6 +14,7 @@
                 <th>Usuario (Login)</th>
                 <th>Nombre para Ticket</th>
                 <th>Rol Asignado</th>
+                <th>Sucursales</th>
                 <th>PIN Caja</th>
                 <th>Acciones</th>
             </tr>
@@ -26,6 +27,9 @@
                     <td>@(string.IsNullOrEmpty(user.FullName) ? "N/A" : user.FullName)</td>
                     <td style="color: var(--accent);">
                         @(string.IsNullOrEmpty(user.Roles) ? "Sin Rol" : user.Roles)
+                    </td>
+                    <td style="font-size: 0.85rem; color: #38bdf8;">
+                        @user.BranchesSummary
                     </td>
                     <td>
                         @(string.IsNullOrEmpty(user.Pin) ? "No Configurado" : user.Pin)

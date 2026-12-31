@@ -1,5 +1,7 @@
+using GestionQ.Domain.Constants;
 using GestionQ.Domain.Entities;
 using GestionQ.Infrastructure.Data;
+using GestionQ.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -8,44 +10,52 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 
-using GestionQ.Domain.Constants;
-
 namespace GestionQ.Web.Controllers
 {
     [Authorize(Policy = Permissions.Config.View)]
     public class PricesController : Controller
     {
         private readonly ApplicationDbContext _context;
+        private readonly IBranchContextService _branchContext;
 
-        public PricesController(ApplicationDbContext context)
+        public PricesController(ApplicationDbContext context, IBranchContextService branchContext)
         {
             _context = context;
+            _branchContext = branchContext;
         }
 
-        public async Task<IActionResult> Index(string q, int? categoryId, int? subCategoryId, int? purchaseId)
+        public async Task<IActionResult> Index(string q, int? categoryId, int? subCategoryId, int? purchaseId, int? branchId)
         {
+            var accessibleBranches = await _branchContext.GetAccessibleBranchesAsync();
+            int selectedBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(branchId);
+            var selectedBranch = accessibleBranches.FirstOrDefault(b => b.Id == selectedBranchId)
+                                 ?? accessibleBranches.FirstOrDefault();
+
             var query = _context.Products
                 .Include(p => p.SubCategory)
-                    .ThenInclude(s => s.Category)
+                    .ThenInclude(s => s!.Category)
                 .Include(p => p.VatRate)
                 .Include(p => p.PriceHistory)
+                .Where(p => !p.IsDepartment)
                 .AsQueryable();
 
             if (!string.IsNullOrEmpty(q))
             {
                 q = q.ToLower();
-                query = query.Where(p => p.Name.ToLower().Contains(q) || p.InternalCode.ToString().Contains(q));
+                query = query.Where(p => p.Name.ToLower().Contains(q) ||
+                                         p.InternalCode.ToString().Contains(q) ||
+                                         (p.Barcode != null && p.Barcode.Contains(q)));
             }
 
             if (categoryId.HasValue)
-                query = query.Where(p => p.SubCategory.CategoryId == categoryId);
-            
+                query = query.Where(p => p.SubCategory != null && p.SubCategory.CategoryId == categoryId);
+
             if (subCategoryId.HasValue)
                 query = query.Where(p => p.SubCategoryId == subCategoryId);
 
             if (purchaseId.HasValue)
             {
-                var productIdsInPurchase = await _context.Set<GestionQ.Domain.Entities.PurchaseItem>()
+                var productIdsInPurchase = await _context.PurchaseItems
                     .Where(pi => pi.PurchaseId == purchaseId.Value)
                     .Select(pi => pi.ProductId)
                     .Distinct()
@@ -54,22 +64,67 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(p => productIdsInPurchase.Contains(p.Id));
             }
 
-            var products = await query.ToListAsync();
-            
-            ViewBag.Categories = await _context.Categories.ToListAsync();
+            var products = await query.OrderBy(p => p.Name).ToListAsync();
+
+            var branchProductMap = await _context.BranchProducts
+                .AsNoTracking()
+                .Where(bp => bp.BranchId == selectedBranchId)
+                .ToDictionaryAsync(bp => bp.ProductId);
+
+            ViewBag.Branches = accessibleBranches;
+            ViewBag.SelectedBranch = selectedBranch;
+            ViewBag.SelectedBranchId = selectedBranchId;
+            ViewBag.BranchProductMap = branchProductMap;
+            ViewBag.Categories = await _context.Categories.OrderBy(c => c.Name).ToListAsync();
             ViewBag.VatRates = await _context.VatRates.ToListAsync();
-            
-            // Fetch recent purchases for the dropdown
             ViewBag.RecentPurchases = await _context.Purchases
                 .Include(p => p.Supplier)
+                .Include(p => p.Branch)
                 .OrderByDescending(p => p.Date)
                 .Take(20)
                 .ToListAsync();
+
             return View(products);
         }
 
+        public async Task<IActionResult> Compare(string q, int? categoryId)
+        {
+            var branches = await _branchContext.GetAccessibleBranchesAsync();
+            var branchIds = branches.Select(b => b.Id).ToList();
+
+            var query = _context.Products
+                .Include(p => p.SubCategory)
+                    .ThenInclude(s => s!.Category)
+                .Include(p => p.BranchProducts.Where(bp => branchIds.Contains(bp.BranchId)))
+                .Where(p => !p.IsDepartment)
+                .AsQueryable();
+
+            if (!string.IsNullOrEmpty(q))
+            {
+                q = q.ToLower();
+                query = query.Where(p => p.Name.ToLower().Contains(q) ||
+                                         p.InternalCode.ToString().Contains(q) ||
+                                         (p.Barcode != null && p.Barcode.Contains(q)));
+            }
+
+            if (categoryId.HasValue)
+                query = query.Where(p => p.SubCategory != null && p.SubCategory.CategoryId == categoryId);
+
+            ViewBag.Branches = branches;
+            ViewBag.Categories = await _context.Categories.OrderBy(c => c.Name).ToListAsync();
+            return View(await query.OrderBy(p => p.Name).Take(200).ToListAsync());
+        }
+
         [HttpPost]
-        public async Task<IActionResult> UpdateSingle(int productId, string cost, string margin, string tax, string finalPrice, int? vatRateId)
+        public async Task<IActionResult> UpdateSingle(
+            int productId,
+            string cost,
+            string margin,
+            string tax,
+            string finalPrice,
+            int? vatRateId,
+            int? branchId = null,
+            bool applyToAllBranches = false)
         {
             var culture = System.Globalization.CultureInfo.InvariantCulture;
             decimal dCost = decimal.TryParse(cost, culture, out var c) ? c : 0;
@@ -83,7 +138,6 @@ namespace GestionQ.Web.Controllers
             if (vatRateId.HasValue)
             {
                 product.VatRateId = vatRateId;
-                // Reload vat rate if changed
                 product.VatRate = await _context.VatRates.FindAsync(vatRateId);
             }
 
@@ -92,116 +146,295 @@ namespace GestionQ.Web.Controllers
 
             if (dFinalPrice >= 0)
             {
-                calculatedFinalPrice = dFinalPrice;
+                calculatedFinalPrice = Math.Round(dFinalPrice, 2);
                 decimal costWithIva = dCost * (1 + (vatRateValue / 100));
                 if (costWithIva > 0)
                 {
-                    dMargin = (((dFinalPrice - dTax) / costWithIva) - 1) * 100;
+                    dMargin = Math.Round((((calculatedFinalPrice - dTax) / costWithIva) - 1) * 100, 2);
                 }
             }
             else
             {
-                calculatedFinalPrice = (dCost * (1 + (vatRateValue / 100))) * (1 + (dMargin / 100)) + dTax;
+                calculatedFinalPrice = Math.Round((dCost * (1 + (vatRateValue / 100))) * (1 + (dMargin / 100)) + dTax, 2);
             }
 
-            product.Price = calculatedFinalPrice;
-            if (product.IsPesable) product.SendToScale = true;
-            product.NeedsLabelPrint = true;
+            var targetBranches = applyToAllBranches
+                ? await _branchContext.GetAccessibleBranchesAsync()
+                : new List<Branch>();
 
-            var priceEntry = new ProductPrice
+            if (!applyToAllBranches)
             {
-                ProductId = productId,
-                BaseCost = dCost,
-                ProfitMargin = dMargin,
-                InternalTax = dTax,
-                FinalPrice = calculatedFinalPrice,
-                UpdateDate = DateTime.Now
-            };
+                int resolvedBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(branchId);
+                var single = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == resolvedBranchId);
+                if (single != null) targetBranches.Add(single);
+            }
 
-            _context.ProductPrices.Add(priceEntry);
-            _context.Update(product);
+            var now = DateTime.Now;
+            foreach (var br in targetBranches)
+            {
+                var bp = await _context.BranchProducts
+                    .FirstOrDefaultAsync(x => x.BranchId == br.Id && x.ProductId == productId);
+
+                decimal oldPrice = bp?.Price ?? product.Price;
+                if (bp == null)
+                {
+                    bp = new BranchProduct
+                    {
+                        BranchId = br.Id,
+                        ProductId = productId,
+                        Stock = 0,
+                        MinimumStock = product.MinimumStock,
+                        IsActiveInBranch = product.IsActive
+                    };
+                    _context.BranchProducts.Add(bp);
+                }
+
+                bp.BaseCost = dCost;
+                bp.ProfitMargin = dMargin;
+                bp.InternalTax = dTax;
+                bp.Price = calculatedFinalPrice;
+                bp.NeedsLabelPrint = true;
+                bp.LastModified = now;
+
+                _context.ProductPrices.Add(new ProductPrice
+                {
+                    ProductId = productId,
+                    BranchId = br.Id,
+                    BaseCost = dCost,
+                    ProfitMargin = dMargin,
+                    InternalTax = dTax,
+                    FinalPrice = calculatedFinalPrice,
+                    UpdateDate = now
+                });
+
+                if (oldPrice != calculatedFinalPrice)
+                {
+                    _context.ProductChangeLogs.Add(new ProductChangeLog
+                    {
+                        ProductId = productId,
+                        BranchId = br.Id,
+                        ProductName = product.Name,
+                        ChangeDescription = $"[{br.Code}] Precio ({oldPrice:C2} -> {calculatedFinalPrice:C2})",
+                        DateChanged = now,
+                        DateSentToPos = null
+                    });
+                }
+
+                if (br.IsMainBranch)
+                {
+                    product.Price = calculatedFinalPrice;
+                    product.NeedsLabelPrint = true;
+                }
+            }
+
+            if (product.IsPesable) product.SendToScale = true;
+            product.LastModified = now;
             await _context.SaveChangesAsync();
 
-            return Ok(new { finalPrice = calculatedFinalPrice.ToString("F2", culture) });
+            return Ok(new { finalPrice = calculatedFinalPrice.ToString("F2", culture), branchesUpdated = targetBranches.Count });
         }
 
         [HttpPost]
-        public async Task<IActionResult> BulkUpdate(int? categoryId, int? subCategoryId, decimal? percentage, string target)
+        public async Task<IActionResult> QuickBranchPrice(int productId, int branchId, string finalPrice)
         {
-            if (!percentage.HasValue || percentage == 0) return RedirectToAction(nameof(Index));
+            if (!await _branchContext.CanAccessBranchAsync(branchId))
+                return Forbid();
 
-            var query = _context.Products.Include(p => p.VatRate).Include(p => p.PriceHistory).AsQueryable();
+            var culture = System.Globalization.CultureInfo.InvariantCulture;
+            if (!decimal.TryParse(finalPrice, culture, out var dPrice) || dPrice < 0)
+                return BadRequest("Precio inválido.");
+
+            var product = await _context.Products.Include(p => p.VatRate).FirstOrDefaultAsync(p => p.Id == productId);
+            if (product == null) return NotFound();
+
+            var branch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId);
+            if (branch == null) return NotFound();
+
+            var bp = await _context.BranchProducts.FirstOrDefaultAsync(x => x.BranchId == branchId && x.ProductId == productId);
+            var now = DateTime.Now;
+            decimal rounded = Math.Round(dPrice, 2);
+
+            if (bp == null)
+            {
+                bp = new BranchProduct
+                {
+                    BranchId = branchId,
+                    ProductId = productId,
+                    Stock = 0,
+                    MinimumStock = product.MinimumStock,
+                    Price = rounded,
+                    NeedsLabelPrint = true,
+                    IsActiveInBranch = product.IsActive,
+                    LastModified = now
+                };
+                _context.BranchProducts.Add(bp);
+            }
+            else
+            {
+                decimal vatRate = product.VatRate?.Rate ?? 0m;
+                decimal costWithIva = bp.BaseCost * (1m + (vatRate / 100m));
+                if (costWithIva > 0)
+                {
+                    bp.ProfitMargin = Math.Round((((rounded - bp.InternalTax) / costWithIva) - 1m) * 100m, 2);
+                }
+                bp.Price = rounded;
+                bp.NeedsLabelPrint = true;
+                bp.LastModified = now;
+            }
+
+            _context.ProductPrices.Add(new ProductPrice
+            {
+                ProductId = productId,
+                BranchId = branchId,
+                BaseCost = bp.BaseCost,
+                ProfitMargin = bp.ProfitMargin,
+                InternalTax = bp.InternalTax,
+                FinalPrice = rounded,
+                UpdateDate = now
+            });
+
+            if (branch.IsMainBranch)
+            {
+                product.Price = rounded;
+                product.NeedsLabelPrint = true;
+            }
+            product.LastModified = now;
+
+            await _context.SaveChangesAsync();
+            return Ok(new { finalPrice = rounded.ToString("F2", culture) });
+        }
+
+        [HttpPost]
+        public async Task<IActionResult> BulkUpdate(
+            int? categoryId,
+            int? subCategoryId,
+            decimal? percentage,
+            string target,
+            List<int>? targetBranchIds,
+            int? returnBranchId)
+        {
+            if (!percentage.HasValue || percentage == 0)
+                return RedirectToAction(nameof(Index), new { branchId = returnBranchId });
+
+            var accessible = await _branchContext.GetAccessibleBranchesAsync();
+            var accessibleIds = new HashSet<int>(accessible.Select(b => b.Id));
+
+            var resolvedBranchIds = (targetBranchIds ?? new List<int>())
+                .Where(id => accessibleIds.Contains(id))
+                .Distinct()
+                .ToList();
+
+            if (resolvedBranchIds.Count == 0)
+            {
+                resolvedBranchIds.Add(await _branchContext.GetEffectiveWriteBranchIdAsync(returnBranchId));
+            }
+
+            var targetBranches = accessible.Where(b => resolvedBranchIds.Contains(b.Id)).ToList();
+
+            var query = _context.Products
+                .Include(p => p.VatRate)
+                .Where(p => !p.IsDepartment)
+                .AsQueryable();
 
             if (subCategoryId.HasValue)
                 query = query.Where(p => p.SubCategoryId == subCategoryId);
             else if (categoryId.HasValue)
-                query = query.Where(p => p.SubCategory.CategoryId == categoryId);
+                query = query.Where(p => p.SubCategory != null && p.SubCategory.CategoryId == categoryId);
 
             var products = await query.ToListAsync();
+            var productIds = products.Select(p => p.Id).ToList();
+
+            var existingBranchProducts = await _context.BranchProducts
+                .Where(bp => resolvedBranchIds.Contains(bp.BranchId) && productIds.Contains(bp.ProductId))
+                .ToDictionaryAsync(bp => (bp.BranchId, bp.ProductId));
+
             decimal multiplier = 1 + (percentage.Value / 100);
+            var now = DateTime.Now;
 
-            foreach (var product in products)
+            foreach (var br in targetBranches)
             {
-                var latest = product.PriceHistory.OrderByDescending(ph => ph.UpdateDate).FirstOrDefault();
-                
-                decimal cost = latest?.BaseCost ?? 0;
-                decimal margin = latest?.ProfitMargin ?? 0;
-                decimal tax = latest?.InternalTax ?? 0;
-                decimal vatRate = product.VatRate?.Rate ?? 0;
+                foreach (var product in products)
+                {
+                    if (!existingBranchProducts.TryGetValue((br.Id, product.Id), out var bp))
+                    {
+                        bp = new BranchProduct
+                        {
+                            BranchId = br.Id,
+                            ProductId = product.Id,
+                            Stock = 0,
+                            MinimumStock = product.MinimumStock,
+                            Price = product.Price,
+                            IsActiveInBranch = product.IsActive,
+                            LastModified = now
+                        };
+                        _context.BranchProducts.Add(bp);
+                    }
 
-                if (target == "cost")
-                {
-                    cost *= multiplier;
-                }
-                else if (target == "margin")
-                {
-                    margin += percentage.Value; // For margin, we usually add points or multiply? User said "actualizar masivo de precio de costo o precio final". I'll assume they want to increase the final price by X% or cost by X%.
-                }
-                else if (target == "final")
-                {
-                    // To increase final price by X%, we can adjust margin accordingly? 
-                    // No, usually "bulk update final price" means Price *= multiplier.
-                    // But to keep structure consistent, I'll update the final price and record it.
-                }
+                    decimal cost = bp.BaseCost;
+                    decimal margin = bp.ProfitMargin;
+                    decimal tax = bp.InternalTax;
+                    decimal vatRate = product.VatRate?.Rate ?? 0;
 
-                if (target == "final")
-                {
-                    product.Price *= multiplier;
-                }
-                else 
-                {
-                    product.Price = (cost * (1 + (vatRate / 100))) * (1 + (margin / 100)) + tax;
-                }
+                    if (target == "cost")
+                    {
+                        cost = Math.Round(cost * multiplier, 2);
+                        bp.Price = Math.Round((cost * (1 + (vatRate / 100))) * (1 + (margin / 100)) + tax, 2);
+                    }
+                    else if (target == "margin")
+                    {
+                        margin += percentage.Value;
+                        bp.Price = Math.Round((cost * (1 + (vatRate / 100))) * (1 + (margin / 100)) + tax, 2);
+                    }
+                    else
+                    {
+                        bp.Price = Math.Round(bp.Price * multiplier, 2);
+                        decimal costWithIva = cost * (1 + (vatRate / 100));
+                        if (costWithIva > 0)
+                        {
+                            margin = Math.Round((((bp.Price - tax) / costWithIva) - 1) * 100, 2);
+                        }
+                    }
 
-                if (product.IsPesable) product.SendToScale = true;
-                product.NeedsLabelPrint = true;
+                    bp.BaseCost = cost;
+                    bp.ProfitMargin = margin;
+                    bp.InternalTax = tax;
+                    bp.NeedsLabelPrint = true;
+                    bp.LastModified = now;
 
-                var priceEntry = new ProductPrice
-                {
-                    ProductId = product.Id,
-                    BaseCost = cost,
-                    ProfitMargin = margin,
-                    InternalTax = tax,
-                    FinalPrice = product.Price,
-                    UpdateDate = DateTime.Now
-                };
-                _context.ProductPrices.Add(priceEntry);
-                _context.Update(product);
+                    if (br.IsMainBranch)
+                    {
+                        product.Price = bp.Price;
+                        product.NeedsLabelPrint = true;
+                    }
+                    if (product.IsPesable) product.SendToScale = true;
+                    product.LastModified = now;
+
+                    _context.ProductPrices.Add(new ProductPrice
+                    {
+                        ProductId = product.Id,
+                        BranchId = br.Id,
+                        BaseCost = cost,
+                        ProfitMargin = margin,
+                        InternalTax = tax,
+                        FinalPrice = bp.Price,
+                        UpdateDate = now
+                    });
+                }
             }
 
             await _context.SaveChangesAsync();
-            TempData["Success"] = $"Se actualizaron {products.Count} productos.";
-            return RedirectToAction(nameof(Index));
+            TempData["Message"] = $"Se actualizaron {products.Count} productos en {targetBranches.Count} sucursal(es).";
+            return RedirectToAction(nameof(Index), new { branchId = returnBranchId ?? resolvedBranchIds.FirstOrDefault() });
         }
 
         public async Task<IActionResult> History(int id)
         {
             var product = await _context.Products
                 .Include(p => p.PriceHistory)
+                    .ThenInclude(ph => ph.Branch)
                 .FirstOrDefaultAsync(p => p.Id == id);
-                
-            if (product == null) return NotFound();
 
+            if (product == null) return NotFound();
             return View(product);
         }
     }

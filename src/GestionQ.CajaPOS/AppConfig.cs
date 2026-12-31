@@ -47,7 +47,15 @@ namespace GestionQ.CajaPOS
                 {
                     var url = File.ReadAllText(ConfigFile).Trim();
                     if (url.EndsWith("/")) url = url.TrimEnd('/');
-                    if (!url.StartsWith("http")) url = "http://" + url; if (url.LastIndexOf(":") == url.IndexOf(":")) url = url + ":5144";
+                    if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                    {
+                        url = "http://" + url;
+                    }
+                    // Solo agregar puerto :5144 por defecto en HTTP cuando no se especificó puerto explícito (LAN o Tailscale)
+                    if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && url.LastIndexOf(":") == url.IndexOf(":"))
+                    {
+                        url = url + ":5144";
+                    }
                     return url;
                 }
                 return "http://localhost:5144";

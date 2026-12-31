@@ -1,4 +1,4 @@
-@using Microsoft.AspNetCore.Identity
+﻿@using Microsoft.AspNetCore.Identity
 @using Microsoft.AspNetCore.Hosting
 @using GestionQ.Domain.Constants
 @inject SignInManager<IdentityUser> SignInManager
@@ -7,6 +7,7 @@
 @inject Microsoft.AspNetCore.Authorization.IAuthorizationService AuthorizationService
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @using GestionQ.Licensing
+@inject GestionQ.Web.Services.IBranchContextService BranchContext
 @{
     string vencimiento = "Sin licencia";
     string licKey = Configuration["LicenseKey"] ?? "";
@@ -107,6 +108,51 @@
                 </form>
             </div>
 
+            @{
+                var accessibleBranches = await BranchContext.GetAccessibleBranchesAsync();
+                var canViewAllBranches = await BranchContext.CanViewAllBranchesAsync();
+                var currentBranchId = await BranchContext.GetCurrentBranchIdAsync();
+                var currentBranch = accessibleBranches.FirstOrDefault(b => b.Id == currentBranchId);
+                var branchColor = currentBranch != null && !string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? currentBranch.BadgeColor : "#38bdf8";
+            }
+            @if (accessibleBranches.Any())
+            {
+                <div style="padding: 0 0.75rem 0.75rem 0.75rem; margin-bottom: 0.5rem; border-bottom: 1px solid var(--border);">
+                    <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
+                        <span style="width: 8px; height: 8px; border-radius: 50%; background: @branchColor; display: inline-block;"></span>
+                        Sucursal Activa
+                    </div>
+                    <form asp-controller="Branches" asp-action="SetContext" method="post" style="margin: 0;">
+                        <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                        <select name="branchId" onchange="this.form.submit()"
+                                style="width: 100%; padding: 0.45rem 0.55rem; border-radius: 8px; background: rgba(15, 23, 42, 0.85); color: white; border: 1px solid @(branchColor)88; font-size: 0.83rem; font-weight: 600; cursor: pointer;">
+                            @if (canViewAllBranches)
+                            {
+                                if (!currentBranchId.HasValue)
+                                {
+                                    <option value="all" selected>Todas (Vista Global)</option>
+                                }
+                                else
+                                {
+                                    <option value="all">Todas (Vista Global)</option>
+                                }
+                            }
+                            @foreach (var br in accessibleBranches)
+                            {
+                                if (currentBranchId == br.Id)
+                                {
+                                    <option value="@br.Id" selected>@br.Code - @br.Name</option>
+                                }
+                                else
+                                {
+                                    <option value="@br.Id">@br.Code - @br.Name</option>
+                                }
+                            }
+                        </select>
+                    </form>
+                </div>
+            }
+
             <ul class="nav-links">
                 <li>
                     <a asp-controller="Home" asp-action="Index">
@@ -125,7 +171,7 @@
                 {
                 <li>
                     <a asp-controller="CashRegisters" asp-action="Index" style="color: #fbbf24; font-weight: 600;">
-                        <i class="fa-solid fa-cash-register"></i> Caja / Turno
+                        <i class="fa-solid fa-cash-register"></i> Historial de Cajas
                     </a>
                 </li>
                 }
@@ -164,6 +210,22 @@
                 <li>
                     <a asp-controller="Products" asp-action="Index">
                         <i class="fa-solid fa-box"></i> Stock (Productos)
+                    </a>
+                </li>
+                }
+                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
+                {
+                <li>
+                    <a asp-controller="StockTransfers" asp-action="Index" style="color: #22d3ee; font-weight: 600;">
+                        <i class="fa-solid fa-right-left"></i> Transferencias
+                    </a>
+                </li>
+                }
+                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Branches.View))
+                {
+                <li>
+                    <a asp-controller="Branches" asp-action="Index" style="color: #f59e0b; font-weight: 600;">
+                        <i class="fa-solid fa-store"></i> Sucursales
                     </a>
                 </li>
                 }

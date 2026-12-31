@@ -190,13 +190,39 @@ namespace GestionQ.CajaPOS
                         }
                     }
 
-                    // Guardar el Punto de Venta asignado por el servidor (PosNumber y PosName)
+                    // Guardar el Punto de Venta y la Sucursal asignada por el servidor
                     int syncedPosNumber = result.PosNumber > 0 ? result.PosNumber : 1;
                     await UpsertSettingAsync("PosNumber", syncedPosNumber.ToString());
 
                     if (!string.IsNullOrWhiteSpace(result.PosName))
                     {
                         await UpsertSettingAsync("PosName", result.PosName);
+                    }
+
+                    bool branchChanged = false;
+                    if (result.BranchId.HasValue)
+                    {
+                        var prevBranch = await db.SystemSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == "BranchId");
+                        if (prevBranch != null && prevBranch.Value != result.BranchId.Value.ToString())
+                        {
+                            branchChanged = true;
+                        }
+                        await UpsertSettingAsync("BranchId", result.BranchId.Value.ToString());
+                    }
+                    if (!string.IsNullOrWhiteSpace(result.BranchCode))
+                    {
+                        await UpsertSettingAsync("BranchCode", result.BranchCode);
+                    }
+                    if (!string.IsNullOrWhiteSpace(result.BranchName))
+                    {
+                        await UpsertSettingAsync("BranchName", result.BranchName);
+                    }
+
+                    if (branchChanged)
+                    {
+                        // Si la terminal cambió de sucursal en Gestión Web, reiniciar LastModified local para descargar la lista completa de la nueva sucursal
+                        var allLocalProds = await db.Products.ToListAsync();
+                        foreach (var lp in allLocalProds) lp.LastModified = DateTime.MinValue;
                     }
 
                     if (result.Users != null && result.Users.Any())

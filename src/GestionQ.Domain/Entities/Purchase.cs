@@ -30,6 +30,10 @@ namespace GestionQ.Domain.Entities
         public string? Notes { get; set; }
         public PurchaseStatus Status { get; set; } = PurchaseStatus.Received;
 
+        [Display(Name = "Sucursal Destino")]
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
+
         public ICollection<PurchaseItem> Items { get; set; } = new List<PurchaseItem>();
     }
 

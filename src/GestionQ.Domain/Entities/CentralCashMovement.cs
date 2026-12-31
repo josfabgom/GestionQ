@@ -37,5 +37,9 @@ namespace GestionQ.Domain.Entities
         // Opcional: Destino (Recibo de Pago)
         public int? PaymentReceiptId { get; set; }
         public PaymentReceipt? PaymentReceipt { get; set; }
+
+        [Display(Name = "Sucursal")]
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
     }
 }

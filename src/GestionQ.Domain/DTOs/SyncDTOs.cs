@@ -21,6 +21,9 @@ namespace GestionQ.Domain.DTOs
         public List<PosUserSyncDto> Users { get; set; } = new();
         public int PosNumber { get; set; } = 1;
         public string? PosName { get; set; }
+        public int? BranchId { get; set; }
+        public string? BranchCode { get; set; }
+        public string? BranchName { get; set; }
     }
 
     public class PosUserSyncDto

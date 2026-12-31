@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using System.ComponentModel.DataAnnotations;
 using GestionQ.Domain.Constants;
+using GestionQ.Domain.Entities;
+using GestionQ.Infrastructure.Data;
 
 namespace GestionQ.Web.Controllers
 {
@@ -12,16 +14,22 @@ namespace GestionQ.Web.Controllers
     {
         private readonly UserManager<IdentityUser> _userManager;
         private readonly RoleManager<IdentityRole> _roleManager;
+        private readonly ApplicationDbContext _context;
 
-        public UsersController(UserManager<IdentityUser> userManager, RoleManager<IdentityRole> roleManager)
+        public UsersController(UserManager<IdentityUser> userManager, RoleManager<IdentityRole> roleManager, ApplicationDbContext context)
         {
             _userManager = userManager;
             _roleManager = roleManager;
+            _context = context;
         }
 
         public async Task<IActionResult> Index()
         {
             var users = await _userManager.Users.ToListAsync();
+            var userBranches = await _context.UserBranches
+                .Include(ub => ub.Branch)
+                .AsNoTracking()
+                .ToListAsync();
             var userRolesViewModel = new List<UserRoleViewModel>();
 
             foreach (var user in users)
@@ -30,6 +38,10 @@ namespace GestionQ.Web.Controllers
                 var claims = await _userManager.GetClaimsAsync(user);
                 var pinClaim = claims.FirstOrDefault(c => c.Type == "UserPin");
                 var fullNameClaim = claims.FirstOrDefault(c => c.Type == "FullName");
+                var assignedBranches = userBranches
+                    .Where(ub => ub.UserId == user.Id && ub.Branch != null)
+                    .Select(ub => $"{ub.Branch!.Code} - {ub.Branch.Name}")
+                    .ToList();
 
                 userRolesViewModel.Add(new UserRoleViewModel
                 {
@@ -37,7 +49,8 @@ namespace GestionQ.Web.Controllers
                     UserName = user.UserName,
                     FullName = fullNameClaim?.Value,
                     Roles = string.Join(", ", roles),
-                    Pin = pinClaim?.Value
+                    Pin = pinClaim?.Value,
+                    BranchesSummary = assignedBranches.Count > 0 ? string.Join(", ", assignedBranches) : "Todas (Global)"
                 });
             }
 
@@ -48,6 +61,7 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Create()
         {
             ViewBag.Roles = await _roleManager.Roles.Select(r => r.Name).ToListAsync();
+            ViewBag.Branches = await _context.Branches.Where(b => b.IsActive).OrderByDescending(b => b.IsMainBranch).ThenBy(b => b.Name).ToListAsync();
             return View();
         }
 
@@ -76,6 +90,16 @@ namespace GestionQ.Web.Controllers
                     {
                         await _userManager.AddClaimAsync(user, new System.Security.Claims.Claim("FullName", model.FullName));
                     }
+                    if (model.SelectedBranchIds != null && model.SelectedBranchIds.Count > 0)
+                    {
+                        bool first = true;
+                        foreach (var bId in model.SelectedBranchIds.Distinct())
+                        {
+                            _context.UserBranches.Add(new UserBranch { UserId = user.Id, BranchId = bId, IsDefault = first });
+                            first = false;
+                        }
+                        await _context.SaveChangesAsync();
+                    }
                     return RedirectToAction(nameof(Index));
                 }
 
@@ -83,6 +107,7 @@ namespace GestionQ.Web.Controllers
                     ModelState.AddModelError(string.Empty, error.Description);
             }
             ViewBag.Roles = await _roleManager.Roles.Select(r => r.Name).ToListAsync();
+            ViewBag.Branches = await _context.Branches.Where(b => b.IsActive).OrderByDescending(b => b.IsMainBranch).ThenBy(b => b.Name).ToListAsync();
             return View(model);
         }
 
@@ -112,6 +137,11 @@ namespace GestionQ.Web.Controllers
             var fullNameClaim = claims.FirstOrDefault(c => c.Type == "FullName");
 
             ViewBag.Roles = await _roleManager.Roles.Select(r => r.Name).ToListAsync();
+            ViewBag.Branches = await _context.Branches.Where(b => b.IsActive).OrderByDescending(b => b.IsMainBranch).ThenBy(b => b.Name).ToListAsync();
+            var assignedBranchIds = await _context.UserBranches
+                .Where(ub => ub.UserId == user.Id)
+                .Select(ub => ub.BranchId)
+                .ToListAsync();
 
             var model = new EditUserRoleViewModel
             {
@@ -119,7 +149,8 @@ namespace GestionQ.Web.Controllers
                 UserName = user.UserName,
                 FullName = fullNameClaim?.Value,
                 CurrentRole = userRoles.FirstOrDefault(),
-                Pin = pinClaim?.Value
+                Pin = pinClaim?.Value,
+                SelectedBranchIds = assignedBranchIds
             };
             return View(model);
         }
@@ -158,6 +189,19 @@ namespace GestionQ.Web.Controllers
                 await _userManager.AddClaimAsync(user, new System.Security.Claims.Claim("FullName", model.FullName));
             }
 
+            var existingUserBranches = await _context.UserBranches.Where(ub => ub.UserId == user.Id).ToListAsync();
+            _context.UserBranches.RemoveRange(existingUserBranches);
+            if (model.SelectedBranchIds != null && model.SelectedBranchIds.Count > 0)
+            {
+                bool first = true;
+                foreach (var bId in model.SelectedBranchIds.Distinct())
+                {
+                    _context.UserBranches.Add(new UserBranch { UserId = user.Id, BranchId = bId, IsDefault = first });
+                    first = false;
+                }
+            }
+            await _context.SaveChangesAsync();
+
             return RedirectToAction(nameof(Index));
         }
 
@@ -190,6 +234,7 @@ namespace GestionQ.Web.Controllers
         public string? FullName { get; set; }
         public string? Roles { get; set; }
         public string? Pin { get; set; }
+        public string BranchesSummary { get; set; } = "Todas (Global)";
     }
 
     public class CreateUserViewModel
@@ -208,6 +253,8 @@ namespace GestionQ.Web.Controllers
         
         [StringLength(4, MinimumLength = 4)]
         public string? Pin { get; set; }
+
+        public List<int> SelectedBranchIds { get; set; } = new();
     }
 
     public class EditUserRoleViewModel
@@ -220,5 +267,7 @@ namespace GestionQ.Web.Controllers
         
         [StringLength(4, MinimumLength = 4)]
         public string? Pin { get; set; }
+
+        public List<int> SelectedBranchIds { get; set; } = new();
     }
 }

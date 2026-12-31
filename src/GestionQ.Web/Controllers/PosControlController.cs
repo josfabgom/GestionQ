@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 using GestionQ.Domain.Constants;
 using System;
 using System.Linq;
@@ -17,17 +18,21 @@ namespace GestionQ.Web.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly UserManager<IdentityUser> _userManager;
+        private readonly IBranchContextService _branchContext;
 
-        public PosControlController(ApplicationDbContext context, UserManager<IdentityUser> userManager)
+        public PosControlController(ApplicationDbContext context, UserManager<IdentityUser> userManager, IBranchContextService branchContext)
         {
             _context = context;
             _userManager = userManager;
+            _branchContext = branchContext;
         }
 
         // Dashboard principal: Lista todos los POS y su estado actual
         public async Task<IActionResult> Index()
         {
-            var pointsOfSale = await _context.PointsOfSale
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
+            var posQuery = _context.PointsOfSale
+                .Include(pos => pos.Branch)
                 .Include(pos => pos.CashRegisters.Where(cr => cr.ClosingDate == null))
                     .ThenInclude(cr => cr.User)
                 .Include(pos => pos.CashRegisters.Where(cr => cr.ClosingDate == null))
@@ -35,7 +40,16 @@ namespace GestionQ.Web.Controllers
                         .ThenInclude(s => s.Payments).ThenInclude(p => p.PaymentMethod)
                 .Include(pos => pos.CashRegisters.Where(cr => cr.ClosingDate == null))
                     .ThenInclude(cr => cr.Movements)
-                .OrderBy(pos => pos.Name)
+                .AsQueryable();
+
+            if (currentBranchId.HasValue)
+            {
+                posQuery = posQuery.Where(pos => pos.BranchId == currentBranchId.Value);
+            }
+
+            var pointsOfSale = await posQuery
+                .OrderBy(pos => pos.BranchId)
+                .ThenBy(pos => pos.Name)
                 .ToListAsync();
 
             var approvedSetting = await _context.SystemSettings.FirstOrDefaultAsync(s => s.Key == "LastApprovedProductSyncDate");

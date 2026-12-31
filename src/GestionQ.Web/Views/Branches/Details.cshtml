@@ -1,0 +1,141 @@
+@model GestionQ.Domain.Entities.Branch
+@{
+    ViewData["Title"] = $"Sucursal: {Model.Name}";
+    var color = string.IsNullOrWhiteSpace(Model.BadgeColor) ? "#3b82f6" : Model.BadgeColor;
+    var otherBranches = ViewBag.OtherBranches as List<GestionQ.Domain.Entities.Branch> ?? new();
+    var categories = ViewBag.Categories as List<GestionQ.Domain.Entities.Category> ?? new();
+}
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <span style="display: inline-block; padding: 0.25rem 0.7rem; border-radius: 6px; font-size: 0.8rem; font-weight: 700; background: @(color)22; color: @color; border: 1px solid @(color)55;">
+            @Model.Code
+        </span>
+        <h1 class="page-title" style="margin: 0.35rem 0 0 0;">@Model.Name</h1>
+        <div style="color: var(--text-muted); font-size: 0.9rem;">
+            @Model.Address @(string.IsNullOrWhiteSpace(Model.City) ? "" : $"- {Model.City}") @(string.IsNullOrWhiteSpace(Model.Phone) ? "" : $"| Tel: {Model.Phone}")
+        </div>
+    </div>
+    <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <form asp-action="SetContext" method="post" style="display:inline;">
+            <input type="hidden" name="branchId" value="@Model.Id" />
+            <input type="hidden" name="returnUrl" value="/Prices/Index" />
+            <button type="submit" class="btn-primary"><i class="fa-solid fa-tags"></i> Lista de Precios</button>
+        </form>
+        <form asp-action="SetContext" method="post" style="display:inline;">
+            <input type="hidden" name="branchId" value="@Model.Id" />
+            <input type="hidden" name="returnUrl" value="/Products/Index" />
+            <button type="submit" class="btn-secondary"><i class="fa-solid fa-box"></i> Ver Stock</button>
+        </form>
+        <a asp-action="Edit" asp-route-id="@Model.Id" class="btn-secondary"><i class="fa-solid fa-pen"></i> Editar</a>
+        <a asp-action="Index" class="btn-secondary">Volver</a>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.5rem;">
+    <div class="glass-panel" style="padding: 1.1rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Ventas Hoy</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #10b981;">@(((decimal)ViewBag.SalesToday).ToString("C2"))</div>
+        <div style="font-size: 0.78rem; color: var(--text-muted);">@ViewBag.SalesTodayCount operaciones</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.1rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Caja Central Sucursal</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #38bdf8;">@(((decimal)ViewBag.CentralCashBalance).ToString("C2"))</div>
+        <div style="font-size: 0.78rem; color: var(--text-muted);">@ViewBag.OpenRegistersCount caja(s) abierta(s)</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.1rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Unidades en Stock</div>
+        <div style="font-size: 1.5rem; font-weight: 700;">@(((decimal)ViewBag.StockUnits).ToString("N2"))</div>
+    </div>
+    <div class="glass-panel" style="padding: 1.1rem;">
+        <div style="font-size: 0.8rem; color: var(--text-muted);">Stock Valorizado (Precio Sucursal)</div>
+        <div style="font-size: 1.5rem; font-weight: 700; color: #a78bfa;">@(((decimal)ViewBag.StockValued).ToString("C0"))</div>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.25rem; align-items: start;">
+    <div class="glass-panel">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
+            <h3 style="margin: 0;"><i class="fa-solid fa-desktop" style="color: #38bdf8;"></i> Puntos de Venta (Cajas POS)</h3>
+            <a asp-controller="PointsOfSale" asp-action="Create" asp-route-branchId="@Model.Id" class="btn-primary" style="padding: 0.35rem 0.75rem; font-size: 0.82rem;">
+                + Nuevo Punto de Venta
+            </a>
+        </div>
+        @if (!Model.PointsOfSale.Any())
+        {
+            <p style="color: var(--text-muted);">Todavía no hay Puntos de Venta asignados a esta sucursal.</p>
+        }
+        else
+        {
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Nombre</th>
+                        <th>PV AFIP</th>
+                        <th>PC / Identificador</th>
+                        <th>Última Sync</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var pos in Model.PointsOfSale.OrderBy(p => p.PosNumber))
+                    {
+                        <tr>
+                            <td style="font-weight: 600;">@pos.Name</td>
+                            <td style="color: #38bdf8; font-weight: 700;">@pos.PosNumber.ToString("D5")</td>
+                            <td>@(pos.PosIdentifier ?? "Sin vincular")</td>
+                            <td style="font-size: 0.82rem; color: var(--text-muted);">@(pos.LastSyncDate?.ToString("dd/MM HH:mm") ?? "Nunca")</td>
+                            <td>
+                                <a asp-controller="PointsOfSale" asp-action="Edit" asp-route-id="@pos.Id" class="btn-secondary" style="padding: 0.25rem 0.6rem; font-size: 0.78rem;">Editar</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        }
+    </div>
+
+    <div class="glass-panel">
+        <h3 style="margin-top: 0;"><i class="fa-solid fa-copy" style="color: #10b981;"></i> Copiar Lista de Precios</h3>
+        @if (otherBranches.Any())
+        {
+            <p style="font-size: 0.82rem; color: var(--text-muted);">
+                Copiá o igualá precios desde otra sucursal hacia <strong>@Model.Name</strong> (opcionalmente con un ajuste porcentual).
+            </p>
+            <form asp-action="CopyPrices" method="post" onsubmit="return confirm('¿Actualizar precios en esta sucursal desde la sucursal seleccionada?');">
+                @Html.AntiForgeryToken()
+                <input type="hidden" name="targetBranchId" value="@Model.Id" />
+                <div class="form-group">
+                    <label class="control-label">Sucursal Origen</label>
+                    <select name="sourceBranchId" class="form-control">
+                        @foreach (var ob in otherBranches)
+                        {
+                            <option value="@ob.Id">@ob.Code - @ob.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="margin-top: 0.75rem;">
+                    <label class="control-label">Rubro (opcional)</label>
+                    <select name="categoryId" class="form-control">
+                        <option value="">-- Todos los Rubros --</option>
+                        @foreach (var cat in categories)
+                        {
+                            <option value="@cat.Id">@cat.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group" style="margin-top: 0.75rem;">
+                    <label class="control-label">Ajuste Porcentual (%)</label>
+                    <input type="number" step="0.5" name="adjustmentPercent" value="0" class="form-control" />
+                </div>
+                <button type="submit" class="btn-primary" style="margin-top: 1rem; width: 100%;">
+                    <i class="fa-solid fa-arrows-rotate"></i> Copiar Precios
+                </button>
+            </form>
+        }
+        else
+        {
+            <p style="font-size: 0.85rem; color: var(--text-muted);">Creá otra sucursal para poder copiar o sincronizar listas de precios entre locales.</p>
+        }
+    </div>
+</div>

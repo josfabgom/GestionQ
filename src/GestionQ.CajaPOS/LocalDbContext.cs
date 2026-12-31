@@ -41,11 +41,20 @@ namespace GestionQ.CajaPOS
             modelBuilder.Ignore<CashRegister>();
             modelBuilder.Ignore<PointOfSale>();
             modelBuilder.Ignore<ElectronicInvoice>();
+            modelBuilder.Ignore<Branch>();
+            modelBuilder.Ignore<BranchProduct>();
+            modelBuilder.Ignore<BranchPresentationPrice>();
+            modelBuilder.Ignore<StockTransfer>();
+            modelBuilder.Ignore<StockTransferItem>();
+            modelBuilder.Ignore<UserBranch>();
             
             // Ignore navigation properties to avoid Foreign Key constraints
             // which prevent us from easily truncating tables during sync
             modelBuilder.Entity<Sale>().Ignore(s => s.Customer);
             modelBuilder.Entity<Sale>().Ignore(s => s.PosTicketNumber);
+            modelBuilder.Entity<Sale>().Ignore(s => s.BranchId);
+            modelBuilder.Entity<Sale>().Ignore(s => s.Branch);
+            modelBuilder.Entity<Product>().Ignore(p => p.BranchProducts);
             modelBuilder.Entity<SaleItem>().Ignore(si => si.Product);
             modelBuilder.Entity<SalePayment>().Ignore(sp => sp.PaymentMethod);
             modelBuilder.Entity<Department>().Ignore(d => d.VirtualProduct);

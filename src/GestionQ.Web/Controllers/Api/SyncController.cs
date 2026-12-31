@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using GestionQ.Domain.DTOs;
 using GestionQ.Domain.Entities;
 using GestionQ.Infrastructure.Data;
+using GestionQ.Infrastructure.Services;
 using System.Collections.Generic;
 
 namespace GestionQ.Web.Controllers.Api
@@ -18,27 +19,52 @@ namespace GestionQ.Web.Controllers.Api
         private readonly Microsoft.Extensions.Configuration.IConfiguration _config;
         private readonly Microsoft.AspNetCore.Identity.UserManager<Microsoft.AspNetCore.Identity.IdentityUser> _userManager;
         private readonly GestionQ.Web.Services.IArcaAutomationService _arcaAutomation;
+        private readonly IStockService _stockService;
 
         public SyncController(
             ApplicationDbContext context,
             Microsoft.Extensions.Configuration.IConfiguration config,
             Microsoft.AspNetCore.Identity.UserManager<Microsoft.AspNetCore.Identity.IdentityUser> userManager,
-            GestionQ.Web.Services.IArcaAutomationService arcaAutomation)
+            GestionQ.Web.Services.IArcaAutomationService arcaAutomation,
+            IStockService stockService)
         {
             _context = context;
             _config = config;
             _userManager = userManager;
             _arcaAutomation = arcaAutomation;
+            _stockService = stockService;
+        }
+
+        private async Task<int> ResolveMainBranchIdAsync()
+        {
+            var main = await _context.Branches
+                .AsNoTracking()
+                .OrderByDescending(b => b.IsMainBranch)
+                .ThenBy(b => b.Id)
+                .FirstOrDefaultAsync();
+            return main?.Id ?? 1;
         }
 
         private async Task<PointOfSale> GetOrCreatePosAsync(string identifier)
         {
             if (string.IsNullOrEmpty(identifier)) identifier = "UNKNOWN-POS";
-            var pos = await _context.PointsOfSale.FirstOrDefaultAsync(p => p.PosIdentifier == identifier);
-            if (pos != null) return pos;
+            var pos = await _context.PointsOfSale
+                .Include(p => p.Branch)
+                .FirstOrDefaultAsync(p => p.PosIdentifier == identifier);
+            if (pos != null)
+            {
+                if (!pos.BranchId.HasValue)
+                {
+                    pos.BranchId = await ResolveMainBranchIdAsync();
+                    await _context.SaveChangesAsync();
+                    pos.Branch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == pos.BranchId);
+                }
+                return pos;
+            }
 
             // Si existe un Punto de Venta activo pre-creado en Gestión Web sin PC vinculada, vincularlo automáticamente
             var unassignedPos = await _context.PointsOfSale
+                .Include(p => p.Branch)
                 .Where(p => p.IsActive && string.IsNullOrEmpty(p.PosIdentifier))
                 .OrderBy(p => p.PosNumber)
                 .FirstOrDefaultAsync();
@@ -50,7 +76,12 @@ namespace GestionQ.Web.Controllers.Api
                 {
                     unassignedPos.MachineName = identifier;
                 }
+                if (!unassignedPos.BranchId.HasValue)
+                {
+                    unassignedPos.BranchId = await ResolveMainBranchIdAsync();
+                }
                 await _context.SaveChangesAsync();
+                unassignedPos.Branch ??= await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == unassignedPos.BranchId);
                 return unassignedPos;
             }
 
@@ -62,18 +93,21 @@ namespace GestionQ.Web.Controllers.Api
                 nextPosNumber++;
             }
 
+            int mainBranchId = await ResolveMainBranchIdAsync();
             pos = new PointOfSale
             {
                 Name = "Caja " + identifier,
                 PosNumber = nextPosNumber,
                 PosIdentifier = identifier,
                 MachineName = identifier,
+                BranchId = mainBranchId,
                 IsActive = true,
                 SyncOnlyWithStock = true,
                 SyncCustomers = true
             };
             _context.PointsOfSale.Add(pos);
             await _context.SaveChangesAsync();
+            pos.Branch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == mainBranchId);
             return pos;
         }
 
@@ -90,30 +124,48 @@ namespace GestionQ.Web.Controllers.Api
             var pos = await GetOrCreatePosAsync(request.PosIdentifier);
             await TrackSyncAsync(pos);
 
-            var query = _context.Products.AsNoTracking().AsQueryable();
-            
-            if (request.LastSyncDate.HasValue)
-            {
-                query = query.Where(p => p.LastModified >= request.LastSyncDate.Value);
-            }
+            int branchId = pos.BranchId ?? await ResolveMainBranchIdAsync();
+            var branch = pos.Branch ?? await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == branchId);
 
-            if (pos.SyncOnlyWithStock)
-            {
-                query = query.Where(p => (p.Price > 0 && p.Stock > 0) || p.IsDepartment);
-            }
+            // Cargar catálogo maestro + precios/stock de la sucursal de esta Caja POS
+            var allProducts = await _context.Products.AsNoTracking().ToListAsync();
+            var branchProductMap = await _context.BranchProducts
+                .AsNoTracking()
+                .Where(bp => bp.BranchId == branchId)
+                .ToDictionaryAsync(bp => bp.ProductId);
 
-            var products = await query.Select(p => new ProductSyncDto
+            var products = new List<ProductSyncDto>();
+            foreach (var p in allProducts)
             {
-                Id = p.Id,
-                InternalCode = p.InternalCode,
-                Barcode = p.Barcode,
-                Name = p.Name,
-                Price = p.Price,
-                                    Stock = p.Stock,
-                IsActive = p.IsActive,
-                LastModified = p.LastModified,
-                ImageUrl = p.ImageUrl
-            }).ToListAsync();
+                branchProductMap.TryGetValue(p.Id, out var bp);
+                decimal effectivePrice = bp != null ? bp.Price : p.Price;
+                decimal effectiveStock = bp != null ? bp.Stock : (branch?.IsMainBranch == true ? p.Stock : 0m);
+                bool effectiveActive = p.IsActive && (bp == null || bp.IsActiveInBranch);
+                DateTime effectiveLastMod = bp != null && bp.LastModified > p.LastModified ? bp.LastModified : p.LastModified;
+
+                if (request.LastSyncDate.HasValue && effectiveLastMod < request.LastSyncDate.Value)
+                {
+                    continue;
+                }
+
+                if (pos.SyncOnlyWithStock && !((effectivePrice > 0 && effectiveStock > 0) || p.IsDepartment))
+                {
+                    continue;
+                }
+
+                products.Add(new ProductSyncDto
+                {
+                    Id = p.Id,
+                    InternalCode = p.InternalCode,
+                    Barcode = p.Barcode,
+                    Name = p.Name,
+                    Price = effectivePrice,
+                    Stock = effectiveStock,
+                    IsActive = effectiveActive,
+                    LastModified = effectiveLastMod,
+                    ImageUrl = p.ImageUrl
+                });
+            }
 
             var customers = new List<CustomerSyncDto>();
             if (pos.SyncCustomers)
@@ -168,11 +220,15 @@ namespace GestionQ.Web.Controllers.Api
             var companyInfo = new CompanyInfoSyncDto
             {
                 Name = _config["CompanyInfo:Name"] ?? "GestionQ",
-                FantasyName = _config["CompanyInfo:FantasyName"] ?? string.Empty,
+                FantasyName = !string.IsNullOrWhiteSpace(branch?.FantasyName)
+                    ? branch.FantasyName
+                    : (!string.IsNullOrWhiteSpace(branch?.Name)
+                        ? $"{_config["CompanyInfo:FantasyName"] ?? _config["CompanyInfo:Name"] ?? "GestionQ"} - {branch.Name}"
+                        : (_config["CompanyInfo:FantasyName"] ?? string.Empty)),
                 Cuit = resolvedCuit,
-                Address = _config["CompanyInfo:Address"] ?? string.Empty,
-                Phone = _config["CompanyInfo:Phone"] ?? string.Empty,
-                Email = _config["CompanyInfo:Email"] ?? string.Empty,
+                Address = !string.IsNullOrWhiteSpace(branch?.Address) ? branch.Address : (_config["CompanyInfo:Address"] ?? string.Empty),
+                Phone = !string.IsNullOrWhiteSpace(branch?.Phone) ? branch.Phone : (_config["CompanyInfo:Phone"] ?? string.Empty),
+                Email = !string.IsNullOrWhiteSpace(branch?.Email) ? branch.Email : (_config["CompanyInfo:Email"] ?? string.Empty),
                 TaxCondition = _config["CompanyInfo:TaxCondition"] ?? string.Empty,
                 IIBB = _config["CompanyInfo:IIBB"] ?? string.Empty,
                 StartOfActivities = _config["CompanyInfo:StartOfActivities"] ?? string.Empty,
@@ -216,11 +272,22 @@ namespace GestionQ.Web.Controllers.Api
 
             var posUsers = new List<PosUserSyncDto>();
             var allUsers = await _userManager.Users.ToListAsync();
+            var userBranchesLookup = await _context.UserBranches
+                .AsNoTracking()
+                .GroupBy(ub => ub.UserId)
+                .ToDictionaryAsync(g => g.Key, g => g.Select(x => x.BranchId).ToHashSet());
+
             foreach (var user in allUsers)
             {
                 var roles = await _userManager.GetRolesAsync(user);
                 if (roles.Contains("Cajero") || roles.Contains("Vendedor") || roles.Contains("Admin"))
                 {
+                    bool isAdmin = roles.Contains("Admin");
+                    if (!isAdmin && userBranchesLookup.TryGetValue(user.Id, out var allowedBranches) && allowedBranches.Count > 0 && !allowedBranches.Contains(branchId))
+                    {
+                        continue; // Usuario restringido a otra sucursal
+                    }
+
                     var claims = await _userManager.GetClaimsAsync(user);
                     var pinClaim = claims.FirstOrDefault(c => c.Type == "UserPin");
                     var fullNameClaim = claims.FirstOrDefault(c => c.Type == "FullName");
@@ -237,20 +304,31 @@ namespace GestionQ.Web.Controllers.Api
                 }
             }
 
-            var presentations = await _context.ProductPresentations.AsNoTracking()
+            var branchPresMap = await _context.BranchPresentationPrices
+                .AsNoTracking()
+                .Where(bpp => bpp.BranchId == branchId)
+                .ToDictionaryAsync(bpp => bpp.ProductPresentationId);
+
+            var rawPresentations = await _context.ProductPresentations.AsNoTracking()
                 .Where(p => p.IsActive)
-                .Select(p => new ProductPresentationSyncDto
+                .ToListAsync();
+
+            var presentations = rawPresentations.Select(p =>
+            {
+                branchPresMap.TryGetValue(p.Id, out var bpp);
+                return new ProductPresentationSyncDto
                 {
                     Id = p.Id,
                     ProductId = p.ProductId,
                     Name = p.Name,
                     Barcode = p.Barcode,
                     Quantity = p.Quantity,
-                    Price = p.Price,
-                    ProfitMargin = p.ProfitMargin,
+                    Price = bpp?.Price ?? p.Price,
+                    ProfitMargin = bpp?.ProfitMargin ?? p.ProfitMargin,
                     IsBulk = p.IsBulk,
                     IsActive = p.IsActive
-                }).ToListAsync();
+                };
+            }).ToList();
 
             return Ok(new SyncPullResponse { 
                 Products = products,
@@ -262,7 +340,10 @@ namespace GestionQ.Web.Controllers.Api
                 ActivePromotions = activePromosResult,
                 Users = posUsers,
                 PosNumber = pos.PosNumber,
-                PosName = pos.Name
+                PosName = pos.Name,
+                BranchId = branch?.Id ?? branchId,
+                BranchCode = branch?.Code,
+                BranchName = branch?.Name
             });
         }
 
@@ -296,6 +377,7 @@ namespace GestionQ.Web.Controllers.Api
             {
             var pos = await GetOrCreatePosAsync(request.PosIdentifier);
             await TrackSyncAsync(pos);
+            int pushBranchId = pos.BranchId ?? await ResolveMainBranchIdAsync();
 
             var validUserIds = new HashSet<string>(await _userManager.Users.AsNoTracking().Select(u => u.Id).ToListAsync());
             string fallbackUserId = (await _userManager.FindByEmailAsync("admin@gestionq.com"))?.Id
@@ -331,6 +413,7 @@ namespace GestionQ.Web.Controllers.Api
                         GlobalId = regDto.GlobalId,
                         UserId = safeRegUserId,
                         PointOfSaleId = pos.Id,
+                        BranchId = pushBranchId,
                         OpeningDate = regDto.OpeningDate,
                         ClosingDate = regDto.ClosingDate,
                         InitialBalance = regDto.InitialBalance,
@@ -403,26 +486,21 @@ namespace GestionQ.Web.Controllers.Api
                             cancelledSaleIdsForNc.Add(existingSale.Id);
                         }
 
-                        // Reverse stock
+                        // Reverse stock in the sale's branch
+                        int reverseBranchId = existingSale.BranchId ?? pushBranchId;
                         foreach (var item in existingSale.Items)
                         {
                             var product = await _context.Products.FindAsync(item.ProductId);
                             if (product != null && !product.IsDepartment)
                             {
-                                decimal previousStock = product.Stock;
-                                product.Stock += item.Quantity;
-                                _context.Products.Update(product);
-
-                                _context.StockMovements.Add(new StockMovement
-                                {
-                                    Date = DateTime.Now,
-                                    ProductId = product.Id,
-                                    Quantity = item.Quantity,
-                                    Type = MovementType.Return,
-                                    Concept = $"Anulación de Venta (Sincronización POS) de {item.Quantity} un.",
-                                    PreviousStock = previousStock,
-                                    NewStock = product.Stock
-                                });
+                                await _stockService.AdjustStockAsync(
+                                    reverseBranchId,
+                                    product.Id,
+                                    item.Quantity,
+                                    MovementType.Return,
+                                    $"Anulación de Venta (Sincronización POS) de {item.Quantity} un.",
+                                    saleId: existingSale.Id,
+                                    saveChanges: false);
                             }
                         }
                     }
@@ -477,6 +555,7 @@ namespace GestionQ.Web.Controllers.Api
                     CashRegisterId = null, // We will assign it below based on GlobalId
                     CustomerId = customerId,
                     PointOfSaleId = pos.Id,
+                    BranchId = pushBranchId,
                     IsSynced = true,
                     SyncedAt = DateTime.Now,
                     RequestElectronicInvoice = saleDto.RequestElectronicInvoice,
@@ -513,20 +592,13 @@ namespace GestionQ.Web.Controllers.Api
                         var product = await _context.Products.FindAsync(item.ProductId);
                         if (product != null && !product.IsDepartment && product.Barcode != "DELETED-POS-SYNC")
                         {
-                            decimal previousStock = product.Stock;
-                            product.Stock -= item.Quantity;
-                            _context.Products.Update(product);
-
-                            _context.StockMovements.Add(new StockMovement
-                            {
-                                Date = DateTime.Now,
-                                ProductId = product.Id,
-                                Quantity = -item.Quantity,
-                                Type = MovementType.Sale,
-                                Concept = $"Venta offline (Caja POS) de {item.Quantity} un.",
-                                PreviousStock = previousStock,
-                                NewStock = product.Stock
-                            });
+                            await _stockService.AdjustStockAsync(
+                                pushBranchId,
+                                product.Id,
+                                -item.Quantity,
+                                MovementType.Sale,
+                                $"Venta offline (Caja POS {pos.Branch?.Code ?? pos.Name}) de {item.Quantity} un.",
+                                saveChanges: false);
                         }
                     }
                 }

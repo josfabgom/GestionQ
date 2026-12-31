@@ -87,6 +87,22 @@ namespace GestionQ.Domain.Constants
             public const string View = "Permissions.Statistics.View";
         }
 
+        public static class Branches
+        {
+            public const string View = "Permissions.Branches.View";
+            public const string Create = "Permissions.Branches.Create";
+            public const string Edit = "Permissions.Branches.Edit";
+            public const string ViewAll = "Permissions.Branches.ViewAll";
+        }
+
+        public static class Transfers
+        {
+            public const string View = "Permissions.Transfers.View";
+            public const string Create = "Permissions.Transfers.Create";
+            public const string Receive = "Permissions.Transfers.Receive";
+            public const string Cancel = "Permissions.Transfers.Cancel";
+        }
+
         /// <summary>
         /// Returns a list of all available permissions in the system.
         /// </summary>
@@ -156,6 +172,18 @@ namespace GestionQ.Domain.Constants
 
             // Statistics
             permissions.Add(Statistics.View);
+
+            // Branches
+            permissions.Add(Branches.View);
+            permissions.Add(Branches.Create);
+            permissions.Add(Branches.Edit);
+            permissions.Add(Branches.ViewAll);
+
+            // Transfers
+            permissions.Add(Transfers.View);
+            permissions.Add(Transfers.Create);
+            permissions.Add(Transfers.Receive);
+            permissions.Add(Transfers.Cancel);
 
             return permissions;
         }

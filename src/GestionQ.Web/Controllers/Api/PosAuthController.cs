@@ -30,12 +30,19 @@ namespace GestionQ.Web.Controllers.Api
             var pos = await _context.PointsOfSale.FirstOrDefaultAsync(p => p.PosIdentifier == identifier);
             if (pos == null)
             {
+                var mainBranchId = await _context.Branches
+                    .OrderByDescending(b => b.IsMainBranch)
+                    .ThenBy(b => b.Id)
+                    .Select(b => (int?)b.Id)
+                    .FirstOrDefaultAsync();
+
                 pos = new PointOfSale
                 {
                     Name = "Caja " + identifier,
                     PosNumber = _context.PointsOfSale.Max(p => (int?)p.PosNumber) + 1 ?? 1,
                     PosIdentifier = identifier,
                     MachineName = identifier,
+                    BranchId = mainBranchId,
                     IsActive = true,
                     SyncOnlyWithStock = true,
                     SyncCustomers = true
@@ -97,6 +104,25 @@ namespace GestionQ.Web.Controllers.Api
 
             var pos = await GetOrCreatePosAsync(request.PosIdentifier);
 
+            // Validar que el usuario tenga acceso a la sucursal del Punto de Venta
+            var userRoles = await _userManager.GetRolesAsync(user);
+            if (!userRoles.Contains("Admin") && pos.BranchId.HasValue)
+            {
+                var assignedBranches = await _context.UserBranches
+                    .Where(ub => ub.UserId == user.Id)
+                    .Select(ub => ub.BranchId)
+                    .ToListAsync();
+
+                if (assignedBranches.Count > 0 && !assignedBranches.Contains(pos.BranchId.Value))
+                {
+                    return Ok(new PosOpenRegisterResponseDto
+                    {
+                        Success = false,
+                        ErrorMessage = "No tienes permisos para abrir caja en esta sucursal."
+                    });
+                }
+            }
+
             var userOpenRegister = await _context.CashRegisters
                 .FirstOrDefaultAsync(c => c.UserId == user.Id && c.ClosingDate == null);
 
@@ -118,6 +144,7 @@ namespace GestionQ.Web.Controllers.Api
             {
                 UserId = user.Id,
                 PointOfSaleId = pos.Id,
+                BranchId = pos.BranchId,
                 InitialBalance = request.InitialBalance,
                 OpeningDate = DateTime.Now
             };

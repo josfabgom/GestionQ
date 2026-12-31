@@ -18,12 +18,16 @@ builder.WebHost.UseUrls("http://*:5144");
 builder.Host.UseWindowsService();
 
 // Add services to the container.
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllersWithViews();
+builder.Services.AddScoped<GestionQ.Web.Services.IBranchContextService, GestionQ.Web.Services.BranchContextService>();
 builder.Services.AddHttpClient<IElectronicInvoicingService, ArcaElectronicInvoicingService>();
 builder.Services.AddScoped<IScaleService, KretzJDataGateService>();
 builder.Services.AddHttpClient<IMercadoPagoService, MercadoPagoService>();
 builder.Services.AddScoped<IEmailService, SmtpEmailService>();
 builder.Services.AddScoped<IInvoicePdfGenerator, InvoicePdfGenerator>();
+builder.Services.AddScoped<IStockService, StockService>();
+builder.Services.AddScoped<ITransferRemitoPdfGenerator, TransferRemitoPdfGenerator>();
 builder.Services.AddScoped<ICloudStorageService, FtpStorageService>();
 builder.Services.AddScoped<GestionQ.Web.Services.IArcaAutomationService, GestionQ.Web.Services.ArcaAutomationService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.DatabaseInitializationService>();

@@ -1,0 +1,79 @@
+@model GestionQ.Domain.Entities.Branch
+@{
+    ViewData["Title"] = $"Editar Sucursal - {Model.Name}";
+}
+
+<h1 class="page-title"><i class="fa-solid fa-pen-to-square" style="color: #38bdf8;"></i> Editar Sucursal</h1>
+
+<div class="glass-panel" style="max-width: 720px;">
+    <form asp-action="Edit" method="post">
+        @Html.AntiForgeryToken()
+        <input type="hidden" asp-for="Id" />
+        <div asp-validation-summary="ModelOnly" class="text-danger" style="margin-bottom: 1rem;"></div>
+
+        <div style="display: grid; grid-template-columns: 1fr 2fr 120px; gap: 1rem;">
+            <div class="form-group">
+                <label asp-for="Code" class="control-label">Código Único *</label>
+                <input asp-for="Code" class="form-control" required style="text-transform: uppercase; font-weight: 700;" />
+                <span asp-validation-for="Code" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="Name" class="control-label">Nombre de Sucursal *</label>
+                <input asp-for="Name" class="form-control" required />
+                <span asp-validation-for="Name" class="text-danger"></span>
+            </div>
+            <div class="form-group">
+                <label asp-for="BadgeColor" class="control-label">Color</label>
+                <input asp-for="BadgeColor" type="color" class="form-control" style="height: 42px; padding: 4px; cursor: pointer;" />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="FantasyName" class="control-label">Nombre de Fantasía</label>
+                <input asp-for="FantasyName" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label asp-for="City" class="control-label">Ciudad / Localidad</label>
+                <input asp-for="City" class="form-control" />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="Address" class="control-label">Domicilio Comercial</label>
+                <input asp-for="Address" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label asp-for="Phone" class="control-label">Teléfono</label>
+                <input asp-for="Phone" class="form-control" />
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; margin-top: 1rem;">
+            <div class="form-group">
+                <label asp-for="Email" class="control-label">Email</label>
+                <input asp-for="Email" type="email" class="form-control" />
+            </div>
+            <div class="form-group" style="display: flex; flex-direction: column; justify-content: center; gap: 0.5rem;">
+                <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                    <input asp-for="IsWarehouseOnly" type="checkbox" />
+                    <span>Solo Depósito (Sin Ventas)</span>
+                </label>
+                <label style="display: flex; align-items: center; gap: 0.5rem; cursor: pointer;">
+                    <input asp-for="IsActive" type="checkbox" disabled="@Model.IsMainBranch" />
+                    <span>Sucursal Activa</span>
+                </label>
+                @if (Model.IsMainBranch)
+                {
+                    <input type="hidden" asp-for="IsActive" value="true" />
+                }
+            </div>
+        </div>
+
+        <div style="margin-top: 2rem; display: flex; gap: 1rem;">
+            <button type="submit" class="btn-primary">Guardar Cambios</button>
+            <a asp-action="Details" asp-route-id="@Model.Id" class="btn-secondary">Cancelar</a>
+        </div>
+    </form>
+</div>

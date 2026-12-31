@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GestionQ.Domain.Entities;
 using GestionQ.Infrastructure.Data;
+using GestionQ.Infrastructure.Services;
+using GestionQ.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 
 using GestionQ.Domain.Constants;
@@ -13,19 +15,35 @@ namespace GestionQ.Web.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IWebHostEnvironment _env;
+        private readonly IBranchContextService _branchContext;
+        private readonly IStockService _stockService;
 
-        public PurchasesController(ApplicationDbContext context, IWebHostEnvironment env)
+        public PurchasesController(
+            ApplicationDbContext context,
+            IWebHostEnvironment env,
+            IBranchContextService branchContext,
+            IStockService stockService)
         {
             _context = context;
             _env = env;
+            _branchContext = branchContext;
+            _stockService = stockService;
         }
 
         public async Task<IActionResult> Index()
         {
-            var purchases = await _context.Purchases
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
+            var query = _context.Purchases
                 .Include(p => p.Supplier)
-                .OrderByDescending(p => p.Date)
-                .ToListAsync();
+                .Include(p => p.Branch)
+                .AsQueryable();
+
+            if (currentBranchId.HasValue)
+            {
+                query = query.Where(p => p.BranchId == currentBranchId.Value);
+            }
+
+            var purchases = await query.OrderByDescending(p => p.Date).ToListAsync();
             return View(purchases);
         }
         [Authorize(Policy = Permissions.Purchases.Create)]
@@ -33,6 +51,8 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Create()
         {
             ViewBag.Suppliers = await _context.Suppliers.Where(s => s.IsActive).ToListAsync();
+            ViewBag.Branches = await _branchContext.GetAccessibleBranchesAsync();
+            ViewBag.DefaultBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
             return View();
         }
         [HttpPost]
@@ -82,12 +102,15 @@ namespace GestionQ.Web.Controllers
                 }
             }
 
+            int targetBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(vm.BranchId);
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
                 var purchase = new Purchase
                 {
                     SupplierId = vm.SupplierId,
+                    BranchId = targetBranchId,
                     ReferenceNumber = vm.ReferenceNumber,
                     VoucherLetter = vm.VoucherLetter,
                     Notes = vm.Notes,
@@ -165,6 +188,10 @@ namespace GestionQ.Web.Controllers
 
             if (purchase == null || purchase.Status != PurchaseStatus.Pending) return NotFound();
 
+            int targetBranchId = purchase.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+            purchase.BranchId = targetBranchId;
+            var targetBranch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == targetBranchId);
+
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
@@ -174,45 +201,63 @@ namespace GestionQ.Web.Controllers
                     if (item != null)
                     {
                         item.ReceivedQuantity = itemUpdate.ReceivedQuantity;
-                        
+
                         var product = await _context.Products.Include(p => p.VatRate).FirstOrDefaultAsync(p => p.Id == item.ProductId);
                         if (product != null)
                         {
-                            decimal previousStock = product.Stock;
-                            product.Stock += itemUpdate.ReceivedQuantity;
+                            await _stockService.AdjustStockAsync(
+                                targetBranchId,
+                                product.Id,
+                                itemUpdate.ReceivedQuantity,
+                                MovementType.Purchase,
+                                $"Recepción Compra #{purchase.Id} - Ref: {purchase.ReferenceNumber}",
+                                purchaseId: purchase.Id,
+                                saveChanges: false);
 
-                            // Update Price logic (keep consistent with Create)
+                            var bp = await _stockService.GetOrCreateBranchProductAsync(targetBranchId, product.Id);
+
+                            // Actualizar costo y precio en la sucursal que recibió la compra
                             decimal vatMultiplier = 1 + ((product.VatRate?.Rate ?? 0) / 100);
-                            var latestPrice = await _context.ProductPrices
-                                .Where(pp => pp.ProductId == product.Id)
-                                .OrderByDescending(pp => pp.UpdateDate)
-                                .FirstOrDefaultAsync();
+                            decimal margin = bp.ProfitMargin;
+                            decimal internalTax = bp.InternalTax;
+                            if (margin == 0 && bp.BaseCost == 0)
+                            {
+                                var latestPrice = await _context.ProductPrices
+                                    .Where(pp => pp.ProductId == product.Id && (pp.BranchId == targetBranchId || pp.BranchId == null))
+                                    .OrderByDescending(pp => pp.UpdateDate)
+                                    .FirstOrDefaultAsync();
+                                margin = latestPrice?.ProfitMargin ?? 0;
+                                internalTax = latestPrice?.InternalTax ?? 0;
+                            }
 
-                            decimal margin = latestPrice?.ProfitMargin ?? 0;
-                            decimal internalTax = latestPrice?.InternalTax ?? 0;
                             decimal profitMultiplier = 1 + (margin / 100);
-                            product.Price = (item.UnitCost * vatMultiplier * profitMultiplier) + internalTax;
+                            decimal newPrice = Math.Round((item.UnitCost * vatMultiplier * profitMultiplier) + internalTax, 2);
+
+                            bp.BaseCost = item.UnitCost;
+                            bp.ProfitMargin = margin;
+                            bp.InternalTax = internalTax;
+                            if (newPrice > 0)
+                            {
+                                bp.Price = newPrice;
+                                bp.NeedsLabelPrint = true;
+                            }
+                            bp.LastModified = DateTime.Now;
+
+                            if (targetBranch?.IsMainBranch == true && newPrice > 0)
+                            {
+                                product.Price = newPrice;
+                                product.NeedsLabelPrint = true;
+                            }
 
                             _context.ProductPrices.Add(new ProductPrice
                             {
                                 ProductId = product.Id,
+                                BranchId = targetBranchId,
                                 BaseCost = item.UnitCost,
                                 ProfitMargin = margin,
                                 InternalTax = internalTax,
-                                FinalPrice = product.Price,
+                                FinalPrice = bp.Price,
                                 UpdateDate = DateTime.Now
-                            });
-
-                            _context.StockMovements.Add(new StockMovement
-                            {
-                                Date = DateTime.Now,
-                                ProductId = item.ProductId,
-                                Quantity = itemUpdate.ReceivedQuantity,
-                                Type = MovementType.Purchase,
-                                Concept = $"Recepción Compra #{purchase.Id} - Ref: {purchase.ReferenceNumber}",
-                                PurchaseId = purchase.Id,
-                                PreviousStock = previousStock,
-                                NewStock = product.Stock
                             });
                         }
                     }
@@ -257,30 +302,20 @@ namespace GestionQ.Web.Controllers
             using var transaction = await _context.Database.BeginTransactionAsync();
             try
             {
-                // If it was received, we must reverse the stock
+                // If it was received, we must reverse the stock in the purchase's branch
                 if (purchase.Status == PurchaseStatus.Received)
                 {
+                    int targetBranchId = purchase.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
                     foreach (var item in purchase.Items)
                     {
-                        var product = await _context.Products.FindAsync(item.ProductId);
-                        if (product != null)
-                        {
-                            decimal qtyToReverse = item.ReceivedQuantity ?? item.Quantity;
-                            
-                            var movement = new StockMovement
-                            {
-                                ProductId = product.Id,
-                                Quantity = -qtyToReverse,
-                                Type = MovementType.AdjustmentOut,
-                                Concept = $"Anulación Compra #{purchase.Id} ({purchase.ReferenceNumber})",
-                                Date = DateTime.Now,
-                                PreviousStock = product.Stock,
-                                NewStock = product.Stock - qtyToReverse
-                            };
-
-                            product.Stock -= qtyToReverse;
-                            _context.StockMovements.Add(movement);
-                        }
+                        decimal qtyToReverse = item.ReceivedQuantity ?? item.Quantity;
+                        await _stockService.AdjustStockAsync(
+                            targetBranchId,
+                            item.ProductId,
+                            -qtyToReverse,
+                            MovementType.AdjustmentOut,
+                            $"Anulación Compra #{purchase.Id} ({purchase.ReferenceNumber})",
+                            saveChanges: false);
                     }
 
                     // Restar deuda al proveedor

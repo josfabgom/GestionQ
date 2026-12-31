@@ -187,12 +187,17 @@ public class Form1 : Form
 				{
 					using var dbPos = new LocalDbContext();
 					var posNumSetting = dbPos.SystemSettings.FirstOrDefault(s => s.Key == "PosNumber");
+					var branchCodeSetting = dbPos.SystemSettings.FirstOrDefault(s => s.Key == "BranchCode");
+					var branchNameSetting = dbPos.SystemSettings.FirstOrDefault(s => s.Key == "BranchName");
 					if (posNumSetting != null && int.TryParse(posNumSetting.Value, out int syncedPosNum) && syncedPosNum > 0)
 					{
 						_posNumber = syncedPosNum;
 						if (!string.IsNullOrEmpty(_userName))
 						{
-							Text = $"GestionQ - Punto de Venta (Caja) - Cajero: {_userName} - Pto. Vta: {_posNumber:D5} - Caja: {_cashRegisterId}";
+							string branchLabel = !string.IsNullOrWhiteSpace(branchNameSetting?.Value)
+								? $" [{branchCodeSetting?.Value} - {branchNameSetting.Value}]"
+								: "";
+							Text = $"GestionQ{branchLabel} - Punto de Venta (Caja) - Cajero: {_userName} - Pto. Vta: {_posNumber:D5} - Caja: {_cashRegisterId}";
 						}
 					}
 				}
@@ -207,7 +212,14 @@ public class Form1 : Form
 		{
 			Invoke((MethodInvoker)delegate
 			{
-				btnSync.Text = "⚠ OFFLINE (Local)";
+				int pendingCount = 0;
+				try
+				{
+					using var dbPend = new LocalDbContext();
+					pendingCount = dbPend.Sales.Count(s => !s.IsSynced);
+				}
+				catch { }
+				btnSync.Text = pendingCount > 0 ? $"⚠ OFFLINE ({pendingCount} pend.)" : "⚠ OFFLINE (Local)";
 				btnSync.ForeColor = Color.Red;
 			});
 		};
@@ -624,7 +636,14 @@ try { db.Database.ExecuteSqlRaw("ALTER TABLE ProductPresentations ADD COLUMN Pro
 			}
 			catch (Exception ex2)
 			{
-				btnSync.Text = "⚠ OFFLINE (Local)";
+				int pendingCount = 0;
+				try
+				{
+					using var dbPend = new LocalDbContext();
+					pendingCount = dbPend.Sales.Count(s => !s.IsSynced);
+				}
+				catch { }
+				btnSync.Text = pendingCount > 0 ? $"⚠ OFFLINE ({pendingCount} pend.)" : "⚠ OFFLINE (Local)";
 				btnSync.ForeColor = Color.Red;
 				/* MessageBox.Show bloqueante removido para UX Offline */
 			}

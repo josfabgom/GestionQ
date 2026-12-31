@@ -9,6 +9,9 @@ namespace GestionQ.Domain.Entities
         public int ProductId { get; set; }
         public Product Product { get; set; } = null!;
 
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
+
         [Display(Name = "Costo Base")]
         public decimal BaseCost { get; set; }
 

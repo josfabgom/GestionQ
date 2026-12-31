@@ -1,0 +1,108 @@
+@model IEnumerable<GestionQ.Domain.Entities.Branch>
+@{
+    ViewData["Title"] = "Sucursales";
+    var salesToday = ViewBag.SalesTodayByBranch as Dictionary<int, (decimal Total, int Count)> ?? new();
+    var openRegisters = ViewBag.OpenRegistersByBranch as Dictionary<int, int> ?? new();
+    var stockStats = ViewBag.StockStatsByBranch as Dictionary<int, (int ProductsWithStock, decimal TotalUnits, decimal ValuedStock)> ?? new();
+}
+
+<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; flex-wrap: wrap; gap: 1rem;">
+    <div>
+        <h1 class="page-title" style="margin: 0;"><i class="fa-solid fa-store" style="color: #38bdf8;"></i> Sucursales</h1>
+        <p style="color: var(--text-muted); margin: 0.3rem 0 0 0;">Administrá cada sucursal, su lista de precios, su stock y sus puntos de venta desde un único lugar.</p>
+    </div>
+    <div style="display: flex; gap: 0.75rem;">
+        <a asp-controller="StockTransfers" asp-action="Index" class="btn-secondary">
+            <i class="fa-solid fa-right-left"></i> Transferencias de Stock
+        </a>
+        <a asp-action="Create" class="btn-primary">
+            <i class="fa-solid fa-plus"></i> Nueva Sucursal
+        </a>
+    </div>
+</div>
+
+<div style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 1.25rem;">
+    @foreach (var branch in Model)
+    {
+        var sales = salesToday.ContainsKey(branch.Id) ? salesToday[branch.Id] : (Total: 0m, Count: 0);
+        var openCount = openRegisters.ContainsKey(branch.Id) ? openRegisters[branch.Id] : 0;
+        var st = stockStats.ContainsKey(branch.Id) ? stockStats[branch.Id] : (ProductsWithStock: 0, TotalUnits: 0m, ValuedStock: 0m);
+        var color = string.IsNullOrWhiteSpace(branch.BadgeColor) ? "#3b82f6" : branch.BadgeColor;
+
+        <div class="glass-panel" style="border-top: 4px solid @color; display: flex; flex-direction: column; justify-content: space-between;">
+            <div>
+                <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem;">
+                    <div>
+                        <span style="display: inline-block; padding: 0.2rem 0.6rem; border-radius: 6px; font-size: 0.75rem; font-weight: 700; background: @(color)22; color: @color; border: 1px solid @(color)55;">
+                            @branch.Code
+                        </span>
+                        @if (branch.IsMainBranch)
+                        {
+                            <span style="display: inline-block; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; background: rgba(251, 191, 36, 0.15); color: #fbbf24; margin-left: 0.3rem;">
+                                <i class="fa-solid fa-star"></i> Casa Central
+                            </span>
+                        }
+                        @if (branch.IsWarehouseOnly)
+                        {
+                            <span style="display: inline-block; padding: 0.2rem 0.55rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; background: rgba(148, 163, 184, 0.2); color: #cbd5e1; margin-left: 0.3rem;">
+                                Depósito
+                            </span>
+                        }
+                        <h2 style="margin: 0.5rem 0 0.25rem 0; font-size: 1.25rem;">@branch.Name</h2>
+                        <div style="font-size: 0.85rem; color: var(--text-muted);">
+                            @if (!string.IsNullOrWhiteSpace(branch.Address))
+                            {
+                                <div><i class="fa-solid fa-location-dot" style="width: 16px;"></i> @branch.Address @(string.IsNullOrWhiteSpace(branch.City) ? "" : $"- {branch.City}")</div>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(branch.Phone))
+                            {
+                                <div><i class="fa-solid fa-phone" style="width: 16px;"></i> @branch.Phone</div>
+                            }
+                        </div>
+                    </div>
+                    <span style="padding: 0.25rem 0.6rem; border-radius: 20px; font-size: 0.75rem; background: @(branch.IsActive ? "rgba(16, 185, 129, 0.2)" : "rgba(239, 68, 68, 0.2)"); color: @(branch.IsActive ? "#10b981" : "#ef4444");">
+                        @(branch.IsActive ? "Activa" : "Inactiva")
+                    </span>
+                </div>
+
+                <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.75rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Ventas Hoy</div>
+                        <div style="font-size: 1.1rem; font-weight: 700; color: #10b981;">@sales.Total.ToString("C2")</div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted);">@sales.Count comprobante(s)</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Cajas / POS</div>
+                        <div style="font-size: 1.1rem; font-weight: 700; color: #38bdf8;">@branch.PointsOfSale.Count(p => p.IsActive) POS</div>
+                        <div style="font-size: 0.72rem; color: @(openCount > 0 ? "#fbbf24" : "var(--text-muted)");">@openCount caja(s) abierta(s)</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Artículos con Stock</div>
+                        <div style="font-size: 1rem; font-weight: 600;">@st.ProductsWithStock ítems</div>
+                        <div style="font-size: 0.72rem; color: var(--text-muted);">@st.TotalUnits.ToString("N2") unid.</div>
+                    </div>
+                    <div>
+                        <div style="font-size: 0.75rem; color: var(--text-muted);">Stock Valorizado</div>
+                        <div style="font-size: 1rem; font-weight: 600; color: #a78bfa;">@st.ValuedStock.ToString("C0")</div>
+                    </div>
+                </div>
+            </div>
+
+            <div style="display: flex; gap: 0.5rem; margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid var(--border); flex-wrap: wrap;">
+                <form asp-action="SetContext" method="post" style="display: inline;">
+                    <input type="hidden" name="branchId" value="@branch.Id" />
+                    <input type="hidden" name="returnUrl" value="/Home/Index" />
+                    <button type="submit" class="btn-primary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+                        <i class="fa-solid fa-arrow-right-to-bracket"></i> Operar Sucursal
+                    </button>
+                </form>
+                <a asp-action="Details" asp-route-id="@branch.Id" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+                    <i class="fa-solid fa-sliders"></i> Gestionar
+                </a>
+                <a asp-action="Edit" asp-route-id="@branch.Id" class="btn-secondary" style="padding: 0.4rem 0.75rem; font-size: 0.82rem;">
+                    <i class="fa-solid fa-pen"></i> Editar
+                </a>
+            </div>
+        </div>
+    }
+</div>

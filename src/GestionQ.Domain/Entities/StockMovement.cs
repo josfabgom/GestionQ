@@ -13,7 +13,11 @@ namespace GestionQ.Domain.Entities
         [Display(Name = "Ajuste Negativo")]
         AdjustmentOut = 4,
         [Display(Name = "Devolución")]
-        Return = 5
+        Return = 5,
+        [Display(Name = "Transferencia Salida")]
+        TransferOut = 6,
+        [Display(Name = "Transferencia Entrada")]
+        TransferIn = 7
     }
 
     public class StockMovement
@@ -38,6 +42,11 @@ namespace GestionQ.Domain.Entities
         // Optional links to source documents
         public int? PurchaseId { get; set; }
         public int? SaleId { get; set; }
+        public int? StockTransferId { get; set; }
+        public StockTransfer? StockTransfer { get; set; }
+
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
         
         public decimal PreviousStock { get; set; }
         public decimal NewStock { get; set; }

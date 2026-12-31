@@ -40,6 +40,12 @@ namespace GestionQ.Infrastructure.Data
         public DbSet<PromotionRuleProduct> PromotionRuleProducts { get; set; }
         public DbSet<Department> Departments { get; set; }
         public DbSet<ProductChangeLog> ProductChangeLogs { get; set; }
+        public DbSet<Branch> Branches { get; set; }
+        public DbSet<BranchProduct> BranchProducts { get; set; }
+        public DbSet<BranchPresentationPrice> BranchPresentationPrices { get; set; }
+        public DbSet<StockTransfer> StockTransfers { get; set; }
+        public DbSet<StockTransferItem> StockTransferItems { get; set; }
+        public DbSet<UserBranch> UserBranches { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -64,6 +70,143 @@ namespace GestionQ.Infrastructure.Data
                 .HasOne(d => d.VirtualProduct)
                 .WithMany()
                 .HasForeignKey(d => d.VirtualProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Multi-Branch configuration
+            modelBuilder.Entity<Branch>()
+                .HasIndex(b => b.Code)
+                .IsUnique();
+
+            modelBuilder.Entity<BranchProduct>()
+                .HasIndex(bp => new { bp.BranchId, bp.ProductId })
+                .IsUnique();
+
+            modelBuilder.Entity<BranchProduct>()
+                .HasOne(bp => bp.Branch)
+                .WithMany(b => b.BranchProducts)
+                .HasForeignKey(bp => bp.BranchId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<BranchProduct>()
+                .HasOne(bp => bp.Product)
+                .WithMany(p => p.BranchProducts)
+                .HasForeignKey(bp => bp.ProductId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<BranchPresentationPrice>()
+                .HasIndex(bpp => new { bpp.BranchId, bpp.ProductPresentationId })
+                .IsUnique();
+
+            modelBuilder.Entity<BranchPresentationPrice>()
+                .HasOne(bpp => bpp.Branch)
+                .WithMany(b => b.BranchPresentationPrices)
+                .HasForeignKey(bpp => bpp.BranchId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<BranchPresentationPrice>()
+                .HasOne(bpp => bpp.ProductPresentation)
+                .WithMany()
+                .HasForeignKey(bpp => bpp.ProductPresentationId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<UserBranch>()
+                .HasIndex(ub => new { ub.UserId, ub.BranchId })
+                .IsUnique();
+
+            modelBuilder.Entity<UserBranch>()
+                .HasOne(ub => ub.Branch)
+                .WithMany(b => b.UserBranches)
+                .HasForeignKey(ub => ub.BranchId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<StockTransfer>()
+                .HasOne(t => t.OriginBranch)
+                .WithMany()
+                .HasForeignKey(t => t.OriginBranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockTransfer>()
+                .HasOne(t => t.DestinationBranch)
+                .WithMany()
+                .HasForeignKey(t => t.DestinationBranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockTransfer>()
+                .HasOne(t => t.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(t => t.CreatedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockTransfer>()
+                .HasOne(t => t.ReceivedByUser)
+                .WithMany()
+                .HasForeignKey(t => t.ReceivedByUserId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockTransferItem>()
+                .HasOne(i => i.StockTransfer)
+                .WithMany(t => t.Items)
+                .HasForeignKey(i => i.StockTransferId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<StockTransferItem>()
+                .HasOne(i => i.Product)
+                .WithMany()
+                .HasForeignKey(i => i.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PointOfSale>()
+                .HasOne(p => p.Branch)
+                .WithMany(b => b.PointsOfSale)
+                .HasForeignKey(p => p.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CashRegister>()
+                .HasOne(c => c.Branch)
+                .WithMany()
+                .HasForeignKey(c => c.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<Sale>()
+                .HasOne(s => s.Branch)
+                .WithMany()
+                .HasForeignKey(s => s.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<Purchase>()
+                .HasOne(p => p.Branch)
+                .WithMany()
+                .HasForeignKey(p => p.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockMovement>()
+                .HasOne(sm => sm.Branch)
+                .WithMany()
+                .HasForeignKey(sm => sm.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<StockMovement>()
+                .HasOne(sm => sm.StockTransfer)
+                .WithMany()
+                .HasForeignKey(sm => sm.StockTransferId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<CentralCashMovement>()
+                .HasOne(m => m.Branch)
+                .WithMany()
+                .HasForeignKey(m => m.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<ProductPrice>()
+                .HasOne(pp => pp.Branch)
+                .WithMany()
+                .HasForeignKey(pp => pp.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<ProductChangeLog>()
+                .HasOne(pcl => pcl.Branch)
+                .WithMany()
+                .HasForeignKey(pcl => pcl.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);
         }
 

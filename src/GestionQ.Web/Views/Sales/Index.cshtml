@@ -4,9 +4,11 @@
     ViewData["Title"] = "Registro de Ventas";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center;">
-    <h1 class="page-title">Historial de Ventas</h1>
-    <a asp-action="Create" class="btn-primary">+ Nueva Venta</a>
+<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.75rem;">
+    <h1 class="page-title" style="margin-bottom: 0;">Historial de Ventas</h1>
+    <span style="font-size: 0.85rem; color: var(--text-muted); padding: 0.35rem 0.75rem; border-radius: 8px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); color: #38bdf8;">
+        <i class="fa-solid fa-desktop"></i> Las ventas de mostrador se operan desde Caja POS
+    </span>
 </div>
 
 <div class="glass-panel" style="margin-bottom: 2rem;">
@@ -38,6 +40,7 @@
     <table class="table">
         <thead>
             <tr>
+                <th>Sucursal / POS</th>
                 <th>Nº Ticket</th>
                 <th>Comprobante ARCA</th>
                 <th>Fecha y Hora</th>
@@ -65,6 +68,17 @@
                     });
 
                 <tr style="@(item.IsCancelled ? "opacity: 0.6;" : "")">
+                    <td>
+                        @if (item.Branch != null)
+                        {
+                            var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                            <span style="padding: 0.15rem 0.45rem; border-radius: 5px; font-size: 0.75rem; font-weight: 700; background: @(bColor)22; color: @bColor;">@item.Branch.Code</span>
+                        }
+                        @if (item.PointOfSale != null)
+                        {
+                            <div style="font-size: 0.72rem; color: var(--text-muted); margin-top: 2px;">@item.PointOfSale.Name</div>
+                        }
+                    </td>
                     <td>
                         <span style="@(item.IsCancelled ? "text-decoration: line-through;" : "")">@item.FormattedTicketNumber</span>
                         @if (item.IsCancelled)

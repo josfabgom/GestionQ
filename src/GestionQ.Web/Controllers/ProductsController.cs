@@ -2,8 +2,10 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
+using GestionQ.Infrastructure.Services;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 using GestionQ.Domain.Constants;
 using ExcelDataReader;
 using System.Data;
@@ -16,11 +18,19 @@ namespace GestionQ.Web.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IWebHostEnvironment _env;
+        private readonly IBranchContextService _branchContext;
+        private readonly IStockService _stockService;
 
-        public ProductsController(ApplicationDbContext context, IWebHostEnvironment env)
+        public ProductsController(
+            ApplicationDbContext context,
+            IWebHostEnvironment env,
+            IBranchContextService branchContext,
+            IStockService stockService)
         {
             _context = context;
             _env = env;
+            _branchContext = branchContext;
+            _stockService = stockService;
         }
 
         [HttpGet]
@@ -44,9 +54,15 @@ namespace GestionQ.Web.Controllers
 
         public async Task<IActionResult> Index(string q)
         {
+            var currentBranch = await _branchContext.GetCurrentBranchAsync();
+            var accessibleBranches = await _branchContext.GetAccessibleBranchesAsync();
+
             var query = _context.Products
                 .Include(p => p.SubCategory)
-                    .ThenInclude(s => s.Category)
+                    .ThenInclude(s => s!.Category)
+                .Include(p => p.BranchProducts)
+                    .ThenInclude(bp => bp.Branch)
+                .Where(p => !p.IsDepartment)
                 .AsQueryable();
 
             if (!string.IsNullOrEmpty(q))
@@ -58,6 +74,9 @@ namespace GestionQ.Web.Controllers
             }
 
             ViewBag.SearchQuery = q;
+            ViewBag.CurrentBranch = currentBranch;
+            ViewBag.CurrentBranchId = currentBranch?.Id;
+            ViewBag.AccessibleBranches = accessibleBranches;
             return View(await query.OrderByDescending(p => p.CreationDate).ToListAsync());
         }
 
@@ -66,21 +85,31 @@ namespace GestionQ.Web.Controllers
         {
             if (string.IsNullOrEmpty(q)) return Ok(new List<object>());
 
+            var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
             var products = await _context.Products
+                .Include(p => p.BranchProducts)
                 .Where(p => p.IsActive && (p.Name.Contains(q) || (p.Barcode != null && p.Barcode.Contains(q)) || p.InternalCode.ToString().Contains(q)))
                 .Take(10)
-                .Select(p => new {
+                .ToListAsync();
+
+            var result = products.Select(p =>
+            {
+                var bp = currentBranchId.HasValue
+                    ? p.BranchProducts.FirstOrDefault(x => x.BranchId == currentBranchId.Value)
+                    : null;
+                return new
+                {
                     p.Id,
                     p.Name,
                     p.Barcode,
                     p.InternalCode,
-                    p.Price,
-                    p.Stock,
+                    Price = bp != null ? bp.Price : p.Price,
+                    Stock = bp != null ? bp.Stock : p.Stock,
                     p.IsPesable
-                })
-                .ToListAsync();
+                };
+            });
 
-            return Ok(products);
+            return Ok(result);
         }
 
         [HttpGet]
@@ -177,12 +206,24 @@ namespace GestionQ.Web.Controllers
                     _context.Add(product);
                     await _context.SaveChangesAsync();
 
+                    int effectiveBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+                    await _stockService.EnsureProductInAllBranchesAsync(
+                        product.Id,
+                        initialPrice: model.Price,
+                        initialStock: product.Stock,
+                        initialStockBranchId: effectiveBranchId,
+                        minimumStock: model.MinimumStock,
+                        baseCost: model.BaseCost,
+                        profitMargin: model.ProfitMargin,
+                        internalTax: model.InternalTax);
+
                     if (product.Stock != 0)
                     {
                         var stockMovement = new StockMovement
                         {
                             Date = DateTime.Now,
                             ProductId = product.Id,
+                            BranchId = effectiveBranchId,
                             Quantity = product.Stock,
                             Type = product.Stock > 0 ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
                             Concept = "Stock Inicial",
@@ -195,6 +236,7 @@ namespace GestionQ.Web.Controllers
                     var priceEntry = new ProductPrice
                     {
                         ProductId = product.Id,
+                        BranchId = effectiveBranchId,
                         BaseCost = model.BaseCost,
                         ProfitMargin = model.ProfitMargin,
                         InternalTax = model.InternalTax,
@@ -230,11 +272,20 @@ namespace GestionQ.Web.Controllers
                 .Include(p => p.SubCategory)
                 .Include(p => p.PriceHistory)
                 .Include(p => p.Presentations)
+                .Include(p => p.BranchProducts)
                 .FirstOrDefaultAsync(m => m.Id == id);
 
             if (product == null) return NotFound();
 
-            var latestPrice = product.PriceHistory.OrderByDescending(p => p.UpdateDate).FirstOrDefault();
+            int effectiveBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+            var bp = product.BranchProducts.FirstOrDefault(x => x.BranchId == effectiveBranchId);
+            var latestPrice = product.PriceHistory
+                .Where(p => p.BranchId == effectiveBranchId)
+                .OrderByDescending(p => p.UpdateDate)
+                .FirstOrDefault()
+                ?? product.PriceHistory.OrderByDescending(p => p.UpdateDate).FirstOrDefault();
+
+            ViewBag.EditingBranch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == effectiveBranchId);
 
             var model = new ProductViewModel
             {
@@ -247,12 +298,12 @@ namespace GestionQ.Web.Controllers
                 IsPesable = product.IsPesable,
                 IsFractionable = product.IsFractionable,
                 SendToScale = product.SendToScale,
-                BaseCost = latestPrice?.BaseCost ?? 0,
-                ProfitMargin = latestPrice?.ProfitMargin ?? 0,
-                InternalTax = latestPrice?.InternalTax ?? 0,
-                Price = product.Price,
-                Stock = product.Stock,
-                MinimumStock = product.MinimumStock,
+                BaseCost = bp != null && bp.BaseCost > 0 ? bp.BaseCost : (latestPrice?.BaseCost ?? 0),
+                ProfitMargin = bp != null && (bp.ProfitMargin != 0 || bp.BaseCost > 0) ? bp.ProfitMargin : (latestPrice?.ProfitMargin ?? 0),
+                InternalTax = bp != null ? bp.InternalTax : (latestPrice?.InternalTax ?? 0),
+                Price = bp != null ? bp.Price : product.Price,
+                Stock = bp != null ? bp.Stock : product.Stock,
+                MinimumStock = bp != null ? bp.MinimumStock : product.MinimumStock,
                 VatRateId = product.VatRateId,
                 ImageUrl = product.ImageUrl,
                 IsActive = product.IsActive,
@@ -397,7 +448,9 @@ namespace GestionQ.Web.Controllers
                         }
                     }
 
-                    var previousStock = product.Stock;
+                    int effectiveBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+                    var editingBranch = await _context.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == effectiveBranchId);
+                    var bp = await _stockService.GetOrCreateBranchProductAsync(effectiveBranchId, product.Id);
 
                     product.InternalCode = model.InternalCode;
                     product.Barcode = model.Barcode;
@@ -408,33 +461,41 @@ namespace GestionQ.Web.Controllers
                     product.IsFractionable = model.IsFractionable;
                     product.SendToScale = model.SendToScale;
                     product.IsScaleNovelty = true;
-                    product.Price = model.Price;
-                    product.Stock = model.Stock;
 
-                    if (previousStock != model.Stock)
+                    if (bp.Stock != model.Stock)
                     {
-                        var difference = model.Stock - previousStock;
-                        var stockMovement = new StockMovement
-                        {
-                            Date = DateTime.Now,
-                            ProductId = product.Id,
-                            Quantity = difference,
-                            Type = difference > 0 ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
-                            Concept = "Modificación desde ficha de producto",
-                            PreviousStock = previousStock,
-                            NewStock = model.Stock
-                        };
-                        _context.StockMovements.Add(stockMovement);
+                        var difference = model.Stock - bp.Stock;
+                        await _stockService.AdjustStockAsync(
+                            effectiveBranchId,
+                            product.Id,
+                            difference,
+                            difference > 0 ? MovementType.AdjustmentIn : MovementType.AdjustmentOut,
+                            $"Modificación desde ficha de producto ({editingBranch?.Code ?? "SUC"})",
+                            saveChanges: false);
                     }
-                    product.MinimumStock = model.MinimumStock;
+
+                    bp.BaseCost = model.BaseCost;
+                    bp.ProfitMargin = model.ProfitMargin;
+                    bp.InternalTax = model.InternalTax;
+                    bp.Price = model.Price;
+                    bp.MinimumStock = model.MinimumStock;
+                    bp.NeedsLabelPrint = true;
+                    bp.LastModified = DateTime.Now;
+
+                    if (editingBranch?.IsMainBranch == true)
+                    {
+                        product.Price = model.Price;
+                        product.MinimumStock = model.MinimumStock;
+                        product.NeedsLabelPrint = true;
+                    }
                     product.VatRateId = model.VatRateId;
                     product.IsActive = model.IsActive;
                     product.ExpirationDays = model.ExpirationDays;
-                    product.NeedsLabelPrint = true;
 
                     var priceEntry = new ProductPrice
                     {
                         ProductId = product.Id,
+                        BranchId = effectiveBranchId,
                         BaseCost = model.BaseCost,
                         ProfitMargin = model.ProfitMargin,
                         InternalTax = model.InternalTax,

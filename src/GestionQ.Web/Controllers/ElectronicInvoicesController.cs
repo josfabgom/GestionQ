@@ -290,7 +290,7 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> Print(int id)
         {
             var invoice = await _context.ElectronicInvoices
-                .Include(e => e.PointOfSale)
+                .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                 .Include(e => e.Sale)
                 .ThenInclude(s => s.Items)
                 .ThenInclude(si => si.Product)
@@ -321,7 +321,7 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> PrintTicket(int id)
         {
             var invoice = await _context.ElectronicInvoices
-                .Include(e => e.PointOfSale)
+                .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                 .Include(e => e.Sale)
                 .ThenInclude(s => s.Items)
                 .ThenInclude(si => si.Product)
@@ -636,7 +636,7 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> SendEmail(int invoiceId, string emailAddress)
         {
             var invoice = await _context.ElectronicInvoices
-                .Include(e => e.PointOfSale)
+                .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                 .Include(e => e.Sale)
                     .ThenInclude(s => s.Items)
                     .ThenInclude(si => si.Product)
@@ -685,7 +685,7 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> GenerateWhatsAppLink(int invoiceId, string phoneNumber)
         {
             var invoice = await _context.ElectronicInvoices
-                .Include(e => e.PointOfSale)
+                .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                 .Include(e => e.Sale)
                     .ThenInclude(s => s.Items)
                     .ThenInclude(si => si.Product)
@@ -823,7 +823,7 @@ namespace GestionQ.Web.Controllers
             {
                 // Invoices already generated and authorized
                 AuthorizedInvoices = await _context.ElectronicInvoices
-                    .Include(e => e.PointOfSale)
+                    .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                     .Include(e => e.Sale)
                     .ThenInclude(s => s.Payments)
                     .ThenInclude(p => p.PaymentMethod)
@@ -1221,7 +1221,7 @@ namespace GestionQ.Web.Controllers
             endDate = endDate.Date.AddDays(1).AddTicks(-1);
 
             var localInvoices = await _context.ElectronicInvoices
-                .Include(e => e.PointOfSale)
+                .Include(e => e.PointOfSale).ThenInclude(p => p!.Branch)
                 .Where(e => e.IssueDate >= startDate && e.IssueDate <= endDate)
                 .OrderByDescending(e => e.IssueDate)
                 .ToListAsync();

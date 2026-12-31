@@ -16,6 +16,13 @@ namespace GestionQ.Infrastructure.Services
         {
             QuestPDF.Settings.License = LicenseType.Community;
 
+            // Si la sucursal emisora tiene domicilio propio, usarlo en el comprobante (manteniendo el mismo CUIT)
+            var branchAddress = invoice.Sale?.Branch?.Address ?? invoice.PointOfSale?.Branch?.Address;
+            if (!string.IsNullOrWhiteSpace(branchAddress))
+            {
+                companyAddress = branchAddress;
+            }
+
             byte[]? qrPngBytes = GenerateArcaQrPng(invoice, companyCuit);
 
             var document = Document.Create(container =>

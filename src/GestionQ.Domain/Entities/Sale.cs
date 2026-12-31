@@ -27,6 +27,9 @@ namespace GestionQ.Domain.Entities
         public int? PointOfSaleId { get; set; }
         public PointOfSale? PointOfSale { get; set; }
 
+        public int? BranchId { get; set; }
+        public Branch? Branch { get; set; }
+
         /// <summary>
         /// Número de ticket correlativo emitido por la Caja POS local (SQLite).
         /// Si es null (venta web o histórica), FormattedTicketNumber usa Id.
