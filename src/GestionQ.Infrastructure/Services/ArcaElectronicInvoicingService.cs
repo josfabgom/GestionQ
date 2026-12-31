@@ -311,6 +311,11 @@ namespace GestionQ.Infrastructure.Services
                 {
                     if (responseXml.Contains("notAuthorized", StringComparison.OrdinalIgnoreCase) || responseXml.Contains("no autorizado", StringComparison.OrdinalIgnoreCase))
                         throw new Exception($"El certificado no tiene habilitado el servicio '{serviceName}' en el Administrador de Relaciones de ARCA.");
+
+                    string fault = ExtractSoapFault(responseXml);
+                    if (!string.IsNullOrWhiteSpace(fault))
+                        throw new Exception($"Error WSAA ({serviceName}): {fault}");
+
                     throw new Exception($"Error WSAA ({serviceName}): HTTP {httpResponse.StatusCode}");
                 }
 
@@ -351,6 +356,11 @@ namespace GestionQ.Infrastructure.Services
 
                 if (string.IsNullOrEmpty(_padronToken) || string.IsNullOrEmpty(_padronSign) || DateTime.Now >= _padronTokenExpiration)
                 {
+                    TryLoadPadronTokenFromDisk();
+                }
+
+                if (string.IsNullOrEmpty(_padronToken) || string.IsNullOrEmpty(_padronSign) || DateTime.Now >= _padronTokenExpiration)
+                {
                     try
                     {
                         var auth = await AuthenticateServiceAsync("ws_sr_constancia_inscripcion");
@@ -358,6 +368,7 @@ namespace GestionQ.Infrastructure.Services
                         _padronSign = auth.Sign;
                         _padronServiceName = "ws_sr_constancia_inscripcion";
                         _padronTokenExpiration = DateTime.Now.AddHours(10);
+                        SavePadronTokenToDisk();
                     }
                     catch
                     {
@@ -366,6 +377,7 @@ namespace GestionQ.Infrastructure.Services
                         _padronSign = auth.Sign;
                         _padronServiceName = "ws_sr_padron_a5";
                         _padronTokenExpiration = DateTime.Now.AddHours(10);
+                        SavePadronTokenToDisk();
                     }
                 }
 
@@ -404,6 +416,40 @@ namespace GestionQ.Infrastructure.Services
                 var datosGenerales = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "datosGenerales");
                 if (datosGenerales == null)
                 {
+                    // Muchos contribuyentes en ARCA (y CUITs de prueba en Homologación) devuelven datos dentro de <errorConstancia>
+                    var errorConstancia = doc.Descendants().FirstOrDefault(x => x.Name.LocalName == "errorConstancia");
+                    if (errorConstancia != null)
+                    {
+                        string ecRazon = errorConstancia.Elements().FirstOrDefault(x => x.Name.LocalName == "razonSocial")?.Value ?? "";
+                        if (string.IsNullOrWhiteSpace(ecRazon))
+                        {
+                            string ap = errorConstancia.Elements().FirstOrDefault(x => x.Name.LocalName == "apellido")?.Value ?? "";
+                            string nom = errorConstancia.Elements().FirstOrDefault(x => x.Name.LocalName == "nombre")?.Value ?? "";
+                            ecRazon = $"{ap} {nom}".Trim();
+                        }
+
+                        var ecErrors = errorConstancia.Elements()
+                            .Where(x => x.Name.LocalName == "error")
+                            .Select(x => x.Value)
+                            .Where(v => !string.IsNullOrWhiteSpace(v))
+                            .ToList();
+
+                        if (!string.IsNullOrWhiteSpace(ecRazon))
+                        {
+                            result.Success = true;
+                            result.Name = ecRazon;
+                            result.TaxCondition = "Consumidor Final";
+                            return result;
+                        }
+
+                        if (ecErrors.Any())
+                        {
+                            result.Success = false;
+                            result.ErrorMessage = "ARCA Constancia: " + string.Join(" | ", ecErrors);
+                            return result;
+                        }
+                    }
+
                     result.Success = false;
                     result.ErrorMessage = "No se encontraron datos para el CUIT consultado en ARCA.";
                     return result;
@@ -447,6 +493,51 @@ namespace GestionQ.Infrastructure.Services
                 result.Success = false;
                 result.ErrorMessage = ex.Message;
                 return result;
+            }
+        }
+
+        private void TryLoadPadronTokenFromDisk()
+        {
+            try
+            {
+                var cachePath = Path.Combine(GetCertsFolderPath(), "padron_token_cache.xml");
+                if (!File.Exists(cachePath)) return;
+                var doc = XDocument.Load(cachePath);
+                var expStr = doc.Root?.Element("Expiration")?.Value;
+                var envStr = doc.Root?.Element("WsaaUrl")?.Value;
+                if (string.Equals(envStr, _wsaaUrl, StringComparison.OrdinalIgnoreCase) &&
+                    DateTime.TryParse(expStr, out var exp) && exp > DateTime.Now.AddMinutes(5))
+                {
+                    _padronToken = doc.Root?.Element("Token")?.Value;
+                    _padronSign = doc.Root?.Element("Sign")?.Value;
+                    _padronServiceName = doc.Root?.Element("Service")?.Value ?? "ws_sr_constancia_inscripcion";
+                    _padronTokenExpiration = exp;
+                }
+            }
+            catch
+            {
+                // Ignorar caché corrupta
+            }
+        }
+
+        private void SavePadronTokenToDisk()
+        {
+            try
+            {
+                var certsDir = GetCertsFolderPath();
+                if (!Directory.Exists(certsDir)) Directory.CreateDirectory(certsDir);
+                var cachePath = Path.Combine(certsDir, "padron_token_cache.xml");
+                var doc = new XDocument(new XElement("PadronTokenCache",
+                    new XElement("Token", _padronToken ?? ""),
+                    new XElement("Sign", _padronSign ?? ""),
+                    new XElement("Service", _padronServiceName ?? ""),
+                    new XElement("WsaaUrl", _wsaaUrl ?? ""),
+                    new XElement("Expiration", _padronTokenExpiration.ToString("O"))));
+                doc.Save(cachePath);
+            }
+            catch
+            {
+                // No fallar si no se puede escribir caché
             }
         }
 
