@@ -1,99 +1,138 @@
 @model IEnumerable<GestionQ.Domain.Entities.Purchase>
-
+@using GestionQ.Web.Models
 @{
     ViewData["Title"] = "Listado de Compras";
+    var pagination = ViewBag.Pagination as PaginationViewModel;
+    string searchQuery = ViewBag.SearchQuery as string ?? "";
+    string statusFilter = ViewBag.StatusFilter as string ?? "";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
-    <h1 class="page-title" style="margin-bottom: 0;">Ingresos de Compras</h1>
-    <a asp-action="Create" class="btn-primary">+ Ingresar Compra</a>
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Ingresos de Compras</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Recepción de mercadería por sucursal y actualización de costos.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Ingresar Compra</a>
+    </div>
+</div>
+
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        <input type="hidden" name="statusFilter" value="@statusFilter" />
+        <div style="flex: 1; min-width: 220px;">
+            <input type="text" name="q" value="@searchQuery" class="form-control" placeholder="Buscar por proveedor o N° de comprobante..." />
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+        @if (!string.IsNullOrEmpty(searchQuery) || !string.IsNullOrEmpty(statusFilter))
+        {
+            <a asp-action="Index" class="btn-secondary"><i class="fa-solid fa-xmark"></i> Limpiar</a>
+        }
+    </form>
+
+    <div class="gq-chips" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <span style="font-size: 0.78rem; color: var(--text-muted);">Estado:</span>
+        <a asp-action="Index" asp-route-q="@searchQuery" class="gq-chip @(string.IsNullOrEmpty(statusFilter) ? "active" : "")">Todas</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-statusFilter="pending" class="gq-chip @(statusFilter == "pending" ? "active" : "")">Pendientes</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-statusFilter="received" class="gq-chip @(statusFilter == "received" ? "active" : "")">Recibidas</a>
+    </div>
 </div>
 
 <div class="glass-panel">
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Fecha</th>
-                <th>Sucursal</th>
-                <th>Comprobante</th>
-                <th>Proveedor</th>
-                <th style="text-align: center;">Estado</th>
-                <th style="text-align: right;">Total</th>
-                <th style="text-align: center;">Imagen</th>
-                <th style="text-align: right;">Acciones</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var item in Model)
-            {
-                <tr>
-                    <td>@item.Date.ToString("dd/MM/yyyy HH:mm")</td>
-                    <td>
-                        @if (item.Branch != null)
-                        {
-                            var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
-                            <span style="padding: 0.15rem 0.5rem; border-radius: 6px; font-size: 0.78rem; font-weight: 700; background: @(bColor)22; color: @bColor;">
-                                @item.Branch.Code
-                            </span>
-                        }
-                        else
-                        {
-                            <span style="opacity: 0.5;">-</span>
-                        }
-                    </td>
-                    <td style="font-family: monospace; font-weight: 600;">
-                        @item.VoucherLetter - @item.ReferenceNumber
-                    </td>
-                    <td>@item.Supplier?.Name</td>
-                    <td style="text-align: center;">
-                        @if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending)
-                        {
-                            <span class="badge" style="background: rgba(245, 158, 11, 0.1); color: #f59e0b;">Pendiente</span>
-                        }
-                        else if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Received)
-                        {
-                            <span class="badge" style="background: rgba(16, 185, 129, 0.1); color: #10b981;">Recibido</span>
-                        }
-                        else
-                        {
-                            <span class="badge" style="background: rgba(255, 255, 255, 0.05); color: var(--text-muted);">@item.Status</span>
-                        }
-                    </td>
-                    <td style="text-align: right; font-weight: 700; color: var(--accent);">
-                        $@item.TotalAmount.ToString("N2")
-                    </td>
-                    <td style="text-align: center;">
-                        @if (!string.IsNullOrEmpty(item.ImageUrl))
-                        {
-                            <a href="@item.ImageUrl" target="_blank" style="color: var(--accent); font-size: 1.2rem;">
-                                🖼️
-                            </a>
-                        }
-                        else
-                        {
-                            <span style="opacity: 0.3;">-</span>
-                        }
-                    </td>
-                    <td style="text-align: right;">
-                        <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
-                            <a asp-action="Details" asp-route-id="@item.Id" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem;">Detalles</a>
-                            <a asp-controller="Prices" asp-action="Index" asp-route-purchaseId="@item.Id" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem; color: #a855f7; border-color: rgba(168, 85, 247, 0.2);">🏷️ Precios</a>
-                            @if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending)
-                            {
-                                <a asp-action="Receive" asp-route-id="@item.Id" class="btn-primary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem; background: var(--accent);">Recibir</a>
-                            }
-                            <form asp-action="Delete" asp-route-id="@item.Id" method="post" style="display: inline;" onsubmit="return confirm('¿Estás seguro de que deseas ANULAR esta compra? Si ya fue recibida, se restará el stock automáticamente.');">
-                                <button type="submit" class="btn-secondary" style="padding: 0.3rem 0.6rem; font-size: 0.8rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.2);">Anular</button>
-                            </form>
-                        </div>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-truck-ramp-box"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No hay compras registradas</div>
+            <div style="font-size: 0.85rem; margin-bottom: 1rem;">Ingresá un comprobante de proveedor para actualizar stock y precios.</div>
+            <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Ingresar Compra</a>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Sucursal</th>
+                        <th>Comprobante</th>
+                        <th>Proveedor</th>
+                        <th style="text-align: center;">Estado</th>
+                        <th style="text-align: right;">Total</th>
+                        <th style="text-align: center;">Adjunto</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
+                        <tr>
+                            <td style="white-space: nowrap; color: var(--text-secondary);">@item.Date.ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>
+                                @if (item.Branch != null)
+                                {
+                                    var bColor = string.IsNullOrWhiteSpace(item.Branch.BadgeColor) ? "#3b82f6" : item.Branch.BadgeColor;
+                                    <span class="gq-badge" style="background: @(bColor)22; color: @bColor; border: 1px solid @(bColor)44;">
+                                        @item.Branch.Code
+                                    </span>
+                                }
+                                else
+                                {
+                                    <span style="color: var(--text-muted);">-</span>
+                                }
+                            </td>
+                            <td style="font-family: ui-monospace, monospace; font-weight: 600; white-space: nowrap;">
+                                @item.VoucherLetter - @item.ReferenceNumber
+                            </td>
+                            <td style="font-weight: 500;">@(item.Supplier?.Name ?? "-")</td>
+                            <td style="text-align: center;">
+                                @if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending)
+                                {
+                                    <span class="gq-badge gq-badge-warning">Pendiente</span>
+                                }
+                                else if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Received)
+                                {
+                                    <span class="gq-badge gq-badge-success">Recibido</span>
+                                }
+                                else
+                                {
+                                    <span class="gq-badge gq-badge-neutral">@item.Status</span>
+                                }
+                            </td>
+                            <td style="text-align: right; font-weight: 700; color: var(--accent); white-space: nowrap;">
+                                $@item.TotalAmount.ToString("N2")
+                            </td>
+                            <td style="text-align: center;">
+                                @if (!string.IsNullOrEmpty(item.ImageUrl))
+                                {
+                                    <a href="@item.ImageUrl" target="_blank" class="btn-secondary btn-sm" title="Ver factura adjunta">
+                                        <i class="fa-regular fa-image"></i>
+                                    </a>
+                                }
+                                else
+                                {
+                                    <span style="color: var(--text-muted);">-</span>
+                                }
+                            </td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div style="display: inline-flex; gap: 0.35rem;">
+                                    <a asp-action="Details" asp-route-id="@item.Id" class="btn-secondary btn-sm">Detalles</a>
+                                    <a asp-controller="Prices" asp-action="Index" asp-route-purchaseId="@item.Id" class="btn-secondary btn-sm" title="Ajustar Precios"><i class="fa-solid fa-tags"></i> Precios</a>
+                                    @if (item.Status == GestionQ.Domain.Entities.PurchaseStatus.Pending)
+                                    {
+                                        <a asp-action="Receive" asp-route-id="@item.Id" class="btn-primary btn-sm">Recibir</a>
+                                    }
+                                    <form asp-action="Delete" asp-route-id="@item.Id" method="post" style="display: inline;" onsubmit="return confirm('¿Estás seguro de que deseas ANULAR esta compra? Si ya fue recibida, se restará el stock automáticamente.');">
+                                        <button type="submit" class="btn-danger btn-sm">Anular</button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_Pagination", pagination)
+    }
 </div>
-
-<style>
-    .table th { border-top: none; opacity: 0.6; font-size: 0.85rem; text-transform: uppercase; letter-spacing: 1px; }
-    .table td { vertical-align: middle; }
-</style>

@@ -1,138 +1,442 @@
 @using GestionQ.Web.Controllers
+@using System.Text.Json
 @{
     ViewData["Title"] = "Dashboard";
     var currentBranch = ViewBag.CurrentBranch as GestionQ.Domain.Entities.Branch;
     var branchComparison = ViewBag.BranchComparison as List<HomeController.BranchSummaryRow> ?? new();
+    var dailySeries = ViewBag.DailySalesSeries as List<HomeController.DailySalesPoint> ?? new();
+
+    decimal salesToday = (decimal)(ViewBag.SalesToday ?? 0m);
+    int ticketsToday = (int)(ViewBag.TicketsToday ?? 0);
+    decimal salesYesterday = (decimal)(ViewBag.SalesYesterday ?? 0m);
+    decimal salesMonth = (decimal)(ViewBag.SalesMonth ?? 0m);
+    int ticketsMonth = (int)(ViewBag.TicketsMonth ?? 0);
+    decimal centralCash = (decimal)(ViewBag.CentralCashBalance ?? 0m);
+    decimal stockVal = (decimal)(ViewBag.TotalStockValue ?? 0m);
+
+    int openRegisters = (int)(ViewBag.OpenRegistersCount ?? 0);
+    int pendingTransfers = (int)(ViewBag.PendingTransfersCount ?? 0);
+    int pendingArca = (int)(ViewBag.PendingArcaCount ?? 0);
+    int lowStockCount = (int)(ViewBag.LowStockCount ?? 0);
+
+    decimal? dayDiffPct = salesYesterday > 0m
+        ? Math.Round(((salesToday - salesYesterday) / salesYesterday) * 100m, 1)
+        : (salesToday > 0m ? 100m : (decimal?)null);
+
+    int dayOfMonth = Math.Max(1, DateTime.Today.Day);
+    decimal dailyAvgMonth = Math.Round(salesMonth / dayOfMonth, 2);
+
+    string seriesJson = JsonSerializer.Serialize(dailySeries.Select(d => new
+    {
+        label = d.Label,
+        total = d.Total,
+        tickets = d.Tickets
+    }));
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1rem; margin-bottom: 1.5rem;">
+<style>
+    .dash-main-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 2fr) minmax(290px, 1fr);
+        gap: 1.25rem;
+        margin-bottom: 1.35rem;
+    }
+    .dash-alert-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.65rem;
+    }
+    .dash-alert-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.75rem;
+        padding: 0.75rem 0.9rem;
+        border-radius: 10px;
+        background: var(--bg-panel-elevated);
+        border: 1px solid var(--border);
+        text-decoration: none;
+        color: var(--text-main);
+        transition: border-color 0.15s, transform 0.15s;
+    }
+    .dash-alert-item:hover {
+        border-color: var(--accent);
+        transform: translateX(2px);
+    }
+    .dash-chart-box {
+        position: relative;
+        width: 100%;
+        height: 235px;
+    }
+    .dash-chart-tooltip {
+        position: absolute;
+        pointer-events: none;
+        background: var(--bg-sidebar);
+        border: 1px solid var(--border-strong);
+        color: var(--text-main);
+        padding: 0.45rem 0.7rem;
+        border-radius: 8px;
+        font-size: 0.78rem;
+        box-shadow: var(--shadow-md);
+        opacity: 0;
+        transition: opacity 0.12s;
+        z-index: 5;
+        white-space: nowrap;
+    }
+    .dash-share-bar {
+        width: 100%;
+        max-width: 120px;
+        height: 6px;
+        border-radius: 99px;
+        background: var(--bg-hover);
+        overflow: hidden;
+        margin-top: 4px;
+    }
+    .dash-share-fill {
+        height: 100%;
+        border-radius: 99px;
+        background: var(--accent);
+    }
+    @@media (max-width: 1100px) {
+        .dash-main-grid {
+            grid-template-columns: 1fr;
+        }
+    }
+</style>
+
+<div class="top-bar">
     <div>
-        <h1 class="page-title" style="margin: 0;">Bienvenido a GestionQ</h1>
+        <h1 class="page-title" style="margin-bottom: 0.25rem;">Panel Ejecutivo</h1>
         @if (currentBranch != null)
         {
             var c = string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? "#3b82f6" : currentBranch.BadgeColor;
-            <div style="margin-top: 0.3rem;">
-                <span style="padding: 0.2rem 0.65rem; border-radius: 6px; font-size: 0.85rem; font-weight: 700; background: @(c)22; color: @c; border: 1px solid @(c)55;">
-                    @currentBranch.Code - @currentBranch.Name
-                </span>
-            </div>
+            <span class="gq-badge" style="background: @(c)22; color: @c; border: 1px solid @(c)55;">
+                <i class="fa-solid fa-store"></i> @currentBranch.Code - @currentBranch.Name
+            </span>
         }
         else
         {
-            <div style="color: #38bdf8; font-size: 0.9rem; margin-top: 0.25rem; font-weight: 600;">
-                Vista Global Consolidada (Todas las Sucursales)
-            </div>
+            <span class="gq-badge gq-badge-info">
+                <i class="fa-solid fa-globe"></i> Vista Global Consolidada (Todas las Sucursales)
+            </span>
         }
     </div>
-    <div style="display: flex; gap: 0.5rem;">
+    <div class="top-bar-actions">
         <a asp-controller="Branches" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-store"></i> Sucursales</a>
-        <a asp-controller="StockTransfers" asp-action="Create" class="btn-secondary"><i class="fa-solid fa-right-left"></i> Transferir Stock</a>
+        <a asp-controller="StockTransfers" asp-action="Create" class="btn-primary"><i class="fa-solid fa-right-left"></i> Transferir Stock</a>
     </div>
 </div>
 
-<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.75rem;">
-    <div class="glass-panel" style="padding: 1.15rem;">
-        <div style="font-size: 0.8rem; color: var(--text-muted);">Ventas Hoy</div>
-        <div style="font-size: 1.55rem; font-weight: 700; color: #10b981;">@(((decimal)(ViewBag.SalesToday ?? 0m)).ToString("C2"))</div>
+<!-- KPIs Principales -->
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Ventas Hoy</span>
+            <span class="gq-kpi-icon" style="background: rgba(16, 185, 129, 0.14); color: #10b981;">
+                <i class="fa-solid fa-cash-register"></i>
+            </span>
+        </div>
+        <div class="gq-kpi-value" style="color: #10b981;">@salesToday.ToString("C2")</div>
+        <div class="gq-kpi-sub">
+            <span>@ticketsToday ticket(s)</span>
+            @if (dayDiffPct.HasValue)
+            {
+                bool up = dayDiffPct.Value >= 0;
+                <span class="gq-badge @(up ? "gq-badge-success" : "gq-badge-danger")">
+                    <i class="fa-solid @(up ? "fa-arrow-trend-up" : "fa-arrow-trend-down")"></i>
+                    @(up ? "+" : "")@dayDiffPct.Value.ToString("0.#")% vs ayer
+                </span>
+            }
+        </div>
     </div>
-    <div class="glass-panel" style="padding: 1.15rem;">
-        <div style="font-size: 0.8rem; color: var(--text-muted);">Ventas del Mes</div>
-        <div style="font-size: 1.55rem; font-weight: 700; color: #38bdf8;">@(((decimal)(ViewBag.SalesMonth ?? 0m)).ToString("C2"))</div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Ventas del Mes</span>
+            <span class="gq-kpi-icon" style="background: rgba(56, 189, 248, 0.14); color: #0ea5e9;">
+                <i class="fa-solid fa-calendar-days"></i>
+            </span>
+        </div>
+        <div class="gq-kpi-value" style="color: #0ea5e9;">@salesMonth.ToString("C2")</div>
+        <div class="gq-kpi-sub">
+            <span>@ticketsMonth ventas · Prom. @dailyAvgMonth.ToString("C0")/día</span>
+        </div>
     </div>
-    <div class="glass-panel" style="padding: 1.15rem;">
-        <div style="font-size: 0.8rem; color: var(--text-muted);">Saldo Caja Central</div>
-        <div style="font-size: 1.55rem; font-weight: 700; color: #fbbf24;">@(((decimal)(ViewBag.CentralCashBalance ?? 0m)).ToString("C2"))</div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Saldo Caja Central</span>
+            <span class="gq-kpi-icon" style="background: rgba(245, 158, 11, 0.14); color: #f59e0b;">
+                <i class="fa-solid fa-vault"></i>
+            </span>
+        </div>
+        <div class="gq-kpi-value" style="color: #f59e0b;">@centralCash.ToString("C2")</div>
+        <div class="gq-kpi-sub">
+            <a asp-controller="CentralCash" asp-action="Index" style="color: var(--accent); text-decoration: none; font-weight: 600;">
+                Ver movimientos <i class="fa-solid fa-arrow-right" style="font-size: 0.72rem;"></i>
+            </a>
+        </div>
     </div>
-    <div class="glass-panel" style="padding: 1.15rem;">
-        <div style="font-size: 0.8rem; color: var(--text-muted);">Stock Valorizado</div>
-        <div style="font-size: 1.55rem; font-weight: 700; color: #a78bfa;">@(((decimal)(ViewBag.TotalStockValue ?? 0m)).ToString("C0"))</div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Stock Valorizado</span>
+            <span class="gq-kpi-icon" style="background: rgba(139, 92, 246, 0.14); color: #8b5cf6;">
+                <i class="fa-solid fa-boxes-stacked"></i>
+            </span>
+        </div>
+        <div class="gq-kpi-value" style="color: #8b5cf6;">@stockVal.ToString("C0")</div>
+        <div class="gq-kpi-sub">
+            @if (lowStockCount > 0)
+            {
+                <span class="gq-badge gq-badge-danger">@lowStockCount art. bajo mínimo</span>
+            }
+            else
+            {
+                <span class="gq-badge gq-badge-success">Stock saludable</span>
+            }
+        </div>
+    </div>
+</div>
+
+<!-- Gráfico de Evolución + Panel de Alertas Operativas -->
+<div class="dash-main-grid">
+    <div class="glass-panel" style="margin-bottom: 0;">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+            <div>
+                <h2 style="margin: 0; font-size: 1.05rem;">Evolución de Ventas</h2>
+                <span style="font-size: 0.78rem; color: var(--text-muted);" id="chartSubtitle">Últimos 14 días</span>
+            </div>
+            <div class="gq-chips">
+                <button type="button" class="gq-chip" id="btnRange7" onclick="renderSalesChart(7)">7 días</button>
+                <button type="button" class="gq-chip active" id="btnRange14" onclick="renderSalesChart(14)">14 días</button>
+                <button type="button" class="gq-chip" id="btnRange30" onclick="renderSalesChart(30)">30 días</button>
+            </div>
+        </div>
+        <div class="dash-chart-box" id="salesChartContainer">
+            <div class="dash-chart-tooltip" id="salesChartTooltip"></div>
+            <svg id="salesChartSvg" width="100%" height="100%" preserveAspectRatio="none"></svg>
+        </div>
+    </div>
+
+    <div class="glass-panel" style="margin-bottom: 0;">
+        <h2 style="margin: 0 0 0.9rem 0; font-size: 1.05rem;">Estado Operativo</h2>
+        <div class="dash-alert-list">
+            <a asp-controller="PosControl" asp-action="Index" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-desktop" style="color: #0ea5e9; width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Cajas POS Abiertas</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">Turnos activos en mostrador</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(openRegisters > 0 ? "gq-badge-info" : "gq-badge-neutral")">@openRegisters</span>
+            </a>
+
+            <a asp-controller="ElectronicInvoices" asp-action="Spool" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-file-invoice" style="color: @(pendingArca > 0 ? "#f59e0b" : "#10b981"); width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Facturas ARCA Pendientes</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">Últimos 5 días sin CAE</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(pendingArca > 0 ? "gq-badge-warning" : "gq-badge-success")">@pendingArca</span>
+            </a>
+
+            <a asp-controller="StockTransfers" asp-action="Index" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-truck-fast" style="color: #22d3ee; width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Transferencias en Tránsito</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">Mercadería pendiente de recibir</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(pendingTransfers > 0 ? "gq-badge-warning" : "gq-badge-neutral")">@pendingTransfers</span>
+            </a>
+
+            <a asp-controller="Products" asp-action="Index" asp-route-stockFilter="low" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-triangle-exclamation" style="color: @(lowStockCount > 0 ? "#ef4444" : "#10b981"); width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Stock Bajo Mínimo</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">Artículos para reponer</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(lowStockCount > 0 ? "gq-badge-danger" : "gq-badge-success")">@lowStockCount</span>
+            </a>
+        </div>
     </div>
 </div>
 
 @if (currentBranch == null && branchComparison.Count > 1)
 {
-    <div class="glass-panel" style="margin-bottom: 1.75rem;">
-        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
-            <h2 style="margin: 0; font-size: 1.15rem;"><i class="fa-solid fa-chart-bar" style="color: #38bdf8;"></i> Comparativo por Sucursal</h2>
-            <a asp-controller="Prices" asp-action="Compare" class="btn-secondary" style="padding: 0.3rem 0.75rem; font-size: 0.82rem;">Comparar Precios</a>
+    decimal maxBranchMonth = Math.Max(1m, branchComparison.Max(r => r.SalesMonth));
+    <div class="glass-panel">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; flex-wrap: wrap; gap: 0.5rem;">
+            <h2 style="margin: 0; font-size: 1.05rem;"><i class="fa-solid fa-chart-bar" style="color: var(--accent);"></i> Comparativo por Sucursal</h2>
+            <a asp-controller="Prices" asp-action="Compare" class="btn-secondary btn-sm">Comparar Precios</a>
         </div>
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>Sucursal</th>
-                    <th style="text-align: right;">Ventas Hoy</th>
-                    <th style="text-align: right;">Ventas Mes</th>
-                    <th style="text-align: center;">Cajas Abiertas</th>
-                    <th style="text-align: right;">Caja Central</th>
-                    <th style="text-align: right;">Stock Valorizado</th>
-                    <th style="text-align: right;"></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var row in branchComparison)
-                {
-                    var color = string.IsNullOrWhiteSpace(row.Branch.BadgeColor) ? "#3b82f6" : row.Branch.BadgeColor;
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
                     <tr>
-                        <td>
-                            <span style="padding: 0.15rem 0.5rem; border-radius: 5px; font-size: 0.78rem; font-weight: 700; background: @(color)22; color: @color;">@row.Branch.Code</span>
-                            <strong style="margin-left: 0.35rem;">@row.Branch.Name</strong>
-                        </td>
-                        <td style="text-align: right; font-weight: 700; color: #10b981;">
-                            @row.SalesToday.ToString("C2")
-                            <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 400;">@row.TicketsToday ticket(s)</div>
-                        </td>
-                        <td style="text-align: right; color: #38bdf8; font-weight: 600;">@row.SalesMonth.ToString("C2")</td>
-                        <td style="text-align: center;">
-                            <span style="color: @(row.OpenRegisters > 0 ? "#fbbf24" : "var(--text-muted)"); font-weight: 600;">@row.OpenRegisters</span>
-                        </td>
-                        <td style="text-align: right; font-weight: 600;">@row.CentralCashBalance.ToString("C2")</td>
-                        <td style="text-align: right; color: #a78bfa;">@row.StockValued.ToString("C0")</td>
-                        <td style="text-align: right;">
-                            <form asp-controller="Branches" asp-action="SetContext" method="post" style="display:inline;">
-                                <input type="hidden" name="branchId" value="@row.Branch.Id" />
-                                <input type="hidden" name="returnUrl" value="/Home/Index" />
-                                <button type="submit" class="btn-secondary" style="padding: 0.25rem 0.65rem; font-size: 0.78rem;">Operar</button>
-                            </form>
-                        </td>
+                        <th>Sucursal</th>
+                        <th style="text-align: right;">Ventas Hoy</th>
+                        <th style="text-align: right;">Ventas Mes</th>
+                        <th style="text-align: center;">Cajas Abiertas</th>
+                        <th style="text-align: right;">Caja Central</th>
+                        <th style="text-align: right;">Stock Valorizado</th>
+                        <th style="text-align: right;"></th>
                     </tr>
-                }
-            </tbody>
-        </table>
+                </thead>
+                <tbody>
+                    @foreach (var row in branchComparison)
+                    {
+                        var color = string.IsNullOrWhiteSpace(row.Branch.BadgeColor) ? "#3b82f6" : row.Branch.BadgeColor;
+                        int pctBar = (int)Math.Round((row.SalesMonth / maxBranchMonth) * 100m);
+                        <tr>
+                            <td>
+                                <span class="gq-badge" style="background: @(color)22; color: @color; border: 1px solid @(color)44;">@row.Branch.Code</span>
+                                <strong style="margin-left: 0.4rem;">@row.Branch.Name</strong>
+                            </td>
+                            <td style="text-align: right; font-weight: 700; color: #10b981;">
+                                @row.SalesToday.ToString("C2")
+                                <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 400;">@row.TicketsToday ticket(s)</div>
+                            </td>
+                            <td style="text-align: right; color: #0ea5e9; font-weight: 600;">
+                                @row.SalesMonth.ToString("C2")
+                                <div class="dash-share-bar" style="margin-left: auto;">
+                                    <div class="dash-share-fill" style="width: @(pctBar)%; background: @color;"></div>
+                                </div>
+                            </td>
+                            <td style="text-align: center;">
+                                <span class="gq-badge @(row.OpenRegisters > 0 ? "gq-badge-warning" : "gq-badge-neutral")">@row.OpenRegisters</span>
+                            </td>
+                            <td style="text-align: right; font-weight: 600;">@row.CentralCashBalance.ToString("C2")</td>
+                            <td style="text-align: right; color: #8b5cf6; font-weight: 600;">@row.StockValued.ToString("C0")</td>
+                            <td style="text-align: right;">
+                                <form asp-controller="Branches" asp-action="SetContext" method="post" style="display:inline;">
+                                    <input type="hidden" name="branchId" value="@row.Branch.Id" />
+                                    <input type="hidden" name="returnUrl" value="/Home/Index" />
+                                    <button type="submit" class="btn-secondary btn-sm">Operar</button>
+                                </form>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
     </div>
 }
 
-<h2 style="margin-top: 1rem; margin-bottom: 1.25rem;">Acciones Rápidas</h2>
-
+<h2 style="font-size: 1.05rem; margin-top: 0.25rem; margin-bottom: 0.75rem;">Accesos Rápidos</h2>
 <div class="settings-grid">
     <a asp-controller="PosControl" asp-action="Index" class="settings-card">
-        <span class="settings-card-icon" style="color: #38bdf8;">
-            <i class="fa-solid fa-desktop"></i>
-        </span>
+        <span class="settings-card-icon" style="color: #0ea5e9;"><i class="fa-solid fa-desktop"></i></span>
         <div class="settings-card-title">Tablero POS</div>
         <div class="settings-card-desc">Monitorear cajas POS abiertas, ventas en vivo y sincronización de sucursales.</div>
     </a>
 
     <a asp-controller="Prices" asp-action="Index" class="settings-card">
-        <span class="settings-card-icon" style="color: #f59e0b;">
-            <i class="fa-solid fa-tags"></i>
-        </span>
+        <span class="settings-card-icon" style="color: #f59e0b;"><i class="fa-solid fa-tags"></i></span>
         <div class="settings-card-title">Listas de Precios</div>
         <div class="settings-card-desc">Administrar precios individuales o masivos por cada sucursal.</div>
     </a>
 
     <a asp-controller="Products" asp-action="Create" class="settings-card">
-        <span class="settings-card-icon" style="color: #3b82f6;">
-            <i class="fa-solid fa-box-open"></i>
-        </span>
+        <span class="settings-card-icon" style="color: #3b82f6;"><i class="fa-solid fa-box-open"></i></span>
         <div class="settings-card-title">Nuevo Producto</div>
         <div class="settings-card-desc">Dar de alta un nuevo artículo en el catálogo maestro.</div>
     </a>
 
     <a asp-controller="StockTransfers" asp-action="Create" class="settings-card">
-        <span class="settings-card-icon" style="color: #22d3ee;">
-            <i class="fa-solid fa-right-left"></i>
-        </span>
+        <span class="settings-card-icon" style="color: #10b981;"><i class="fa-solid fa-right-left"></i></span>
         <div class="settings-card-title">Transferir Mercadería</div>
-        <div class="settings-card-desc">Enviar stock y emitir remito interno entre sucursales.</div>
+        <div class="settings-card-desc">Enviar stock y emitir remito interno PDF entre sucursales.</div>
     </a>
 </div>
+
+@section Scripts {
+    <script>
+        const rawDailySeries = @Html.Raw(seriesJson);
+
+        function renderSalesChart(days) {
+            ['btnRange7', 'btnRange14', 'btnRange30'].forEach(id => {
+                const el = document.getElementById(id);
+                if (el) el.classList.remove('active');
+            });
+            const activeBtn = document.getElementById('btnRange' + days);
+            if (activeBtn) activeBtn.classList.add('active');
+            const sub = document.getElementById('chartSubtitle');
+            if (sub) sub.textContent = `Últimos ${days} días`;
+
+            const data = rawDailySeries.slice(-days);
+            const svg = document.getElementById('salesChartSvg');
+            const container = document.getElementById('salesChartContainer');
+            const tooltip = document.getElementById('salesChartTooltip');
+            if (!svg || !container || !data.length) return;
+
+            const w = Math.max(320, container.clientWidth);
+            const h = container.clientHeight || 235;
+            const padL = 12, padR = 12, padT = 18, padB = 28;
+            const plotW = w - padL - padR;
+            const plotH = h - padT - padB;
+            const maxVal = Math.max(1, ...data.map(d => d.total));
+            const barGap = days >= 30 ? 3 : 6;
+            const barW = Math.max(4, (plotW / data.length) - barGap);
+
+            svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+            let html = '';
+
+            // Líneas horizontales guía
+            for (let i = 0; i <= 3; i++) {
+                const y = padT + (plotH * i / 3);
+                html += `<line x1="${padL}" y1="${y}" x2="${w - padR}" y2="${y}" stroke="var(--border)" stroke-dasharray="3 3" />`;
+            }
+
+            const stepLabel = days >= 30 ? 5 : (days >= 14 ? 2 : 1);
+            data.forEach((d, idx) => {
+                const x = padL + idx * (plotW / data.length) + barGap / 2;
+                const barH = Math.max(d.total > 0 ? 4 : 2, (d.total / maxVal) * plotH);
+                const y = padT + plotH - barH;
+                const fill = d.total > 0 ? 'var(--accent)' : 'var(--border)';
+
+                html += `<rect class="chart-bar" data-idx="${idx}" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${barH.toFixed(1)}" rx="4" fill="${fill}" opacity="${d.total > 0 ? '0.88' : '0.45'}" style="cursor:pointer; transition: opacity 0.12s;" />`;
+
+                if (idx % stepLabel === 0 || idx === data.length - 1) {
+                    const cx = x + barW / 2;
+                    html += `<text x="${cx.toFixed(1)}" y="${h - 8}" text-anchor="middle" fill="var(--text-muted)" font-size="10">${d.label}</text>`;
+                }
+            });
+
+            svg.innerHTML = html;
+
+            svg.querySelectorAll('.chart-bar').forEach(rect => {
+                rect.addEventListener('mouseenter', function (e) {
+                    this.setAttribute('opacity', '1');
+                    const d = data[Number(this.getAttribute('data-idx'))];
+                    tooltip.innerHTML = `<strong>${d.label}</strong><br/>$${Number(d.total).toLocaleString('es-AR', { minimumFractionDigits: 2 })}<br/><span style="color:var(--text-muted)">${d.tickets} ticket(s)</span>`;
+                    tooltip.style.opacity = '1';
+                    const rectBox = this.getBoundingClientRect();
+                    const contBox = container.getBoundingClientRect();
+                    let left = (rectBox.left - contBox.left) + (rectBox.width / 2) - (tooltip.offsetWidth / 2);
+                    left = Math.max(6, Math.min(contBox.width - tooltip.offsetWidth - 6, left));
+                    tooltip.style.left = left + 'px';
+                    tooltip.style.top = Math.max(4, (rectBox.top - contBox.top) - tooltip.offsetHeight - 8) + 'px';
+                });
+                rect.addEventListener('mouseleave', function () {
+                    const d = data[Number(this.getAttribute('data-idx'))];
+                    this.setAttribute('opacity', d.total > 0 ? '0.88' : '0.45');
+                    tooltip.style.opacity = '0';
+                });
+            });
+        }
+
+        document.addEventListener('DOMContentLoaded', () => renderSalesChart(14));
+        window.addEventListener('resize', () => {
+            const active = document.querySelector('#btnRange7.active') ? 7 : (document.querySelector('#btnRange30.active') ? 30 : 14);
+            renderSalesChart(active);
+        });
+    </script>
+}

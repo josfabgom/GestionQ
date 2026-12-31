@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using GestionQ.Infrastructure.Data;
@@ -21,22 +21,38 @@ namespace GestionQ.Web.Controllers
             _hostEnvironment = hostEnvironment;
         }
 
-        public async Task<IActionResult> Index(string search)
+        public async Task<IActionResult> Index(string? q, string? search, int page = 1, int pageSize = 50)
         {
-            var query = _context.Customers.Include(c => c.TaxCondition).AsQueryable();
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+            string term = !string.IsNullOrWhiteSpace(q) ? q.Trim() : (search?.Trim() ?? string.Empty);
 
-            if (!string.IsNullOrEmpty(search))
+            var query = _context.Customers
+                .AsNoTracking()
+                .Include(c => c.TaxCondition)
+                .AsQueryable();
+
+            if (!string.IsNullOrEmpty(term))
             {
-                query = query.Where(c => c.Name.Contains(search) || 
-                                       c.InternalCode.Contains(search) || 
-                                       c.Dni.Contains(search) ||
-                                       c.Cuit.Contains(search));
+                query = query.Where(c => c.Name.Contains(term) ||
+                                       (c.InternalCode != null && c.InternalCode.Contains(term)) ||
+                                       (c.Dni != null && c.Dni.Contains(term)) ||
+                                       (c.Cuit != null && c.Cuit.Contains(term)));
             }
 
-            return View(await query.ToListAsync());
-        }
-        [Authorize(Policy = Permissions.Customers.Create)]
+            int totalItems = await query.CountAsync();
+            var items = await query
+                .OrderBy(c => c.Name)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
 
+            ViewBag.SearchQuery = term;
+            ViewBag.Pagination = new PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
+            return View(items);
+        }
+
+        [Authorize(Policy = Permissions.Customers.Create)]
         public async Task<IActionResult> Create()
         {
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name");

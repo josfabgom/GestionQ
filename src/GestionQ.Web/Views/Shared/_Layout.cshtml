@@ -28,11 +28,29 @@
                         vencimiento = "Vence: " + expDate.ToString("dd/MM/yyyy");
                     }
                 } else {
-                    vencimiento = "Licencia: Permanente";
+                    vencimiento = "Licencia Permanente";
                 }
             }
         } catch {}
     }
+
+    string currentController = ViewContext.RouteData.Values["controller"]?.ToString() ?? "";
+    string currentAction = ViewContext.RouteData.Values["action"]?.ToString() ?? "";
+    string IsActive(string ctrl, string? act = null) =>
+        string.Equals(currentController, ctrl, StringComparison.OrdinalIgnoreCase) &&
+        (act == null || string.Equals(currentAction, act, StringComparison.OrdinalIgnoreCase))
+            ? "active"
+            : "";
+
+    string appVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.2.0";
+    string companyDisplayName = Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ";
+
+    var logoPath = System.IO.Path.Combine(Env.WebRootPath, "images", "logo.png");
+    var hasLogo = System.IO.File.Exists(logoPath);
+    long logoVersion = hasLogo ? System.IO.File.GetLastWriteTimeUtc(logoPath).Ticks : 0;
+
+    bool isScaleSection = string.Equals(currentController, "Labels", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Scale", StringComparison.OrdinalIgnoreCase);
 }
 
 <!DOCTYPE html>
@@ -41,360 +59,575 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - @(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</title>
+    <title>@ViewData["Title"] - @companyDisplayName</title>
     <link rel="manifest" href="~/manifest.json" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@sweetalert2/theme-dark@5/dark.min.css" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
-    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@sweetalert2/theme-dark@5/dark.min.css" />
+    <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js" defer></script>
+    <script>
+        (function () {
+            var mode = localStorage.getItem('gqThemeMode');
+            if (mode === 'light') {
+                document.documentElement.setAttribute('data-mode', 'light');
+            }
+            var accent = localStorage.getItem('gqAccentTheme');
+            if (accent) {
+                document.documentElement.setAttribute('data-theme', accent);
+            }
+        })();
+    </script>
 </head>
 
 <body data-theme="@(Configuration["UI:Theme"] ?? "violet")">
     <script>
         (function () {
-            if (localStorage.getItem('sidebarCollapsed') === 'true') {
+            if (window.innerWidth > 1024 && localStorage.getItem('sidebarCollapsed') === 'true') {
                 document.body.classList.add('sidebar-collapsed');
+            }
+            if (localStorage.getItem('gqThemeMode') === 'light') {
+                document.body.setAttribute('data-mode', 'light');
+            }
+            var accent = localStorage.getItem('gqAccentTheme');
+            if (accent) {
+                document.body.setAttribute('data-theme', accent);
             }
         })();
     </script>
+
     @if (SignInManager.IsSignedIn(User))
     {
-        <!-- Botón para Colapsar/Expandir la Barra Lateral -->
-        <button type="button" id="sidebarCollapseBtn" class="sidebar-toggle-btn" onclick="toggleSidebar()">
-            <i id="sidebarToggleIcon" class="fa-solid fa-angle-left"></i>
-        </button>
+        var accessibleBranches = await BranchContext.GetAccessibleBranchesAsync();
+        var canViewAllBranches = await BranchContext.CanViewAllBranchesAsync();
+        var currentBranchId = await BranchContext.GetCurrentBranchIdAsync();
+        var currentBranch = accessibleBranches.FirstOrDefault(b => b.Id == currentBranchId);
+        var branchColor = currentBranch != null && !string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? currentBranch.BadgeColor : "#38bdf8";
+        var userName = UserManager.GetUserName(User) ?? "Usuario";
+        var userInitial = userName.Length > 0 ? userName.Substring(0, 1).ToUpper() : "U";
+
+        <div class="sidebar-backdrop" onclick="closeMobileSidebar()"></div>
 
         <!-- Sidebar -->
-        <nav class="sidebar">
-            <a asp-controller="Home" asp-action="Index" class="brand">
-                @{
-                    var logoPath = System.IO.Path.Combine(Env.WebRootPath, "images", "logo.png");
-                    var hasLogo = System.IO.File.Exists(logoPath);
-                }
-                @if (hasLogo)
-                {
-                    <img src="~/images/logo.png?v=@DateTime.Now.Ticks" style="max-height: 45px; margin-right: 10px;"
-                        alt="Logo" />
-                    <span>@(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</span>
-                }
-                else
-                {
-                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#3b82f6" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
-                        <path d="M2 17l10 5 10-5"></path>
-                        <path d="M2 12l10 5 10-5"></path>
-                    </svg>
-                    <span>@(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</span>
-                }
-            </a>
-
-            <div style="text-align: center; font-size: 0.75rem; color: var(--text-muted); margin-top: -1rem; margin-bottom: 0.5rem;">
-                v@(System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0")
+        <nav class="sidebar" id="mainSidebar">
+            <div class="sidebar-header">
+                <a asp-controller="Home" asp-action="Index" class="brand">
+                    @if (hasLogo)
+                    {
+                        <img src="~/images/logo.png?v=@logoVersion" alt="Logo" />
+                    }
+                    else
+                    {
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2"
+                            stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+                            <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
+                            <path d="M2 17l10 5 10-5"></path>
+                            <path d="M2 12l10 5 10-5"></path>
+                        </svg>
+                    }
+                    <span>@companyDisplayName</span>
+                </a>
             </div>
 
-            <div style="text-align: center; font-size: 0.75rem; color: #10b981; margin-bottom: 0.5rem; font-weight: 600;">
-                <i class="fa-solid fa-certificate"></i> @vencimiento
-            </div>
+            <div class="sidebar-scroll">
+                <div class="nav-section-label">Principal</div>
+                <ul class="nav-links">
+                    <li>
+                        <a asp-controller="Home" asp-action="Index" class="@IsActive("Home")">
+                            <i class="fa-solid fa-chart-line"></i> Dashboard
+                        </a>
+                    </li>
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
+                    {
+                        <li>
+                            <a asp-controller="PosControl" asp-action="Index" class="@IsActive("PosControl")">
+                                <i class="fa-solid fa-desktop"></i> Tablero POS
+                            </a>
+                        </li>
+                    }
+                </ul>
 
-            <div
-                style="font-size: 0.85rem; color: var(--text-muted); padding: 0.5rem 1rem; margin-top: -0.5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); padding-bottom: 0.5rem;">
-                Usuario: <br /><strong style="color: white;">@UserManager.GetUserName(User)</strong>
-                <form asp-controller="Account" asp-action="Logout" method="post" style="margin-top: 0.25rem;">
-                    <button type="submit"
-                        style="background:none; border:none; color:#ef4444; padding:0; cursor:pointer; font-size: 0.8rem; text-decoration: underline;">
-                        Cerrar Sesión
-                    </button>
-                </form>
-            </div>
+                <div class="nav-section-label">Operación</div>
+                <ul class="nav-links">
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Sales.View))
+                    {
+                        <li>
+                            <a asp-controller="Sales" asp-action="Index" class="@IsActive("Sales")">
+                                <i class="fa-solid fa-receipt"></i> Ventas
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
+                    {
+                        <li>
+                            <a asp-controller="CashRegisters" asp-action="Index" class="@IsActive("CashRegisters")">
+                                <i class="fa-solid fa-cash-register"></i> Historial de Cajas
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Customers.View))
+                    {
+                        <li>
+                            <a asp-controller="Customers" asp-action="Index" class="@IsActive("Customers")">
+                                <i class="fa-solid fa-users"></i> Cuentas Corrientes
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Promotions.View))
+                    {
+                        <li>
+                            <a asp-controller="Promotions" asp-action="Index" class="@IsActive("Promotions")">
+                                <i class="fa-solid fa-percent"></i> Promociones
+                            </a>
+                        </li>
+                    }
+                </ul>
 
-            @{
-                var accessibleBranches = await BranchContext.GetAccessibleBranchesAsync();
-                var canViewAllBranches = await BranchContext.CanViewAllBranchesAsync();
-                var currentBranchId = await BranchContext.GetCurrentBranchIdAsync();
-                var currentBranch = accessibleBranches.FirstOrDefault(b => b.Id == currentBranchId);
-                var branchColor = currentBranch != null && !string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? currentBranch.BadgeColor : "#38bdf8";
-            }
-            @if (accessibleBranches.Any())
-            {
-                <div style="padding: 0 0.75rem 0.75rem 0.75rem; margin-bottom: 0.5rem; border-bottom: 1px solid var(--border);">
-                    <div style="font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.8px; color: var(--text-muted); margin-bottom: 0.35rem; display: flex; align-items: center; gap: 0.4rem;">
-                        <span style="width: 8px; height: 8px; border-radius: 50%; background: @branchColor; display: inline-block;"></span>
-                        Sucursal Activa
-                    </div>
-                    <form asp-controller="Branches" asp-action="SetContext" method="post" style="margin: 0;">
-                        <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
-                        <select name="branchId" onchange="this.form.submit()"
-                                style="width: 100%; padding: 0.45rem 0.55rem; border-radius: 8px; background: rgba(15, 23, 42, 0.85); color: white; border: 1px solid @(branchColor)88; font-size: 0.83rem; font-weight: 600; cursor: pointer;">
-                            @if (canViewAllBranches)
-                            {
-                                if (!currentBranchId.HasValue)
-                                {
-                                    <option value="all" selected>Todas (Vista Global)</option>
-                                }
-                                else
-                                {
-                                    <option value="all">Todas (Vista Global)</option>
-                                }
-                            }
-                            @foreach (var br in accessibleBranches)
-                            {
-                                if (currentBranchId == br.Id)
-                                {
-                                    <option value="@br.Id" selected>@br.Code - @br.Name</option>
-                                }
-                                else
-                                {
-                                    <option value="@br.Id">@br.Code - @br.Name</option>
-                                }
-                            }
-                        </select>
-                    </form>
-                </div>
-            }
+                <div class="nav-section-label">Inventario y Sucursales</div>
+                <ul class="nav-links">
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
+                    {
+                        <li>
+                            <a asp-controller="Products" asp-action="Index" class="@IsActive("Products")">
+                                <i class="fa-solid fa-box"></i> Stock (Productos)
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
+                    {
+                        <li>
+                            <a asp-controller="Prices" asp-action="Index" class="@IsActive("Prices")">
+                                <i class="fa-solid fa-tags"></i> Gestión de Precios
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
+                    {
+                        <li>
+                            <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
+                                <i class="fa-solid fa-truck-ramp-box"></i> Compras (Ingreso)
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
+                    {
+                        <li>
+                            <a asp-controller="StockTransfers" asp-action="Index" class="@IsActive("StockTransfers")">
+                                <i class="fa-solid fa-right-left"></i> Transferencias
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Branches.View))
+                    {
+                        <li>
+                            <a asp-controller="Branches" asp-action="Index" class="@IsActive("Branches")">
+                                <i class="fa-solid fa-store"></i> Sucursales
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View) || User.HasClaim("Permission", Permissions.Config.View))
+                    {
+                        <li>
+                            <details class="sidebar-dropdown" @(isScaleSection ? "open" : "")>
+                                <summary>
+                                    <span style="display:flex;align-items:center;gap:0.65rem;">
+                                        <i class="fa-solid fa-scale-balanced"></i> Balanzas y Etiquetas
+                                    </span>
+                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                </summary>
+                                <ul class="nav-links sidebar-sublinks">
+                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
+                                    {
+                                        <li>
+                                            <a asp-controller="Labels" asp-action="Index" class="@IsActive("Labels", "Index")">
+                                                <i class="fa-solid fa-barcode"></i> Imprimir Etiquetas
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="Labels" asp-action="ScaleLabels" class="@IsActive("Labels", "ScaleLabels")">
+                                                <i class="fa-solid fa-tag"></i> Impresión Manual
+                                            </a>
+                                        </li>
+                                    }
+                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
+                                    {
+                                        <li>
+                                            <a asp-controller="Scale" asp-action="Index" class="@IsActive("Scale")">
+                                                <i class="fa-solid fa-upload"></i> Envío a Red
+                                            </a>
+                                        </li>
+                                    }
+                                </ul>
+                            </details>
+                        </li>
+                    }
+                </ul>
 
-            <ul class="nav-links">
-                <li>
-                    <a asp-controller="Home" asp-action="Index">
-                        <i class="fa-solid fa-chart-line"></i> Dashboard
-                    </a>
-                </li>
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Sales.View))
-                {
-                <li>
-                    <a asp-controller="Sales" asp-action="Index" style="font-weight: 600;">
-                        <i class="fa-solid fa-cart-shopping"></i> Ventas
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
-                {
-                <li>
-                    <a asp-controller="CashRegisters" asp-action="Index" style="color: #fbbf24; font-weight: 600;">
-                        <i class="fa-solid fa-cash-register"></i> Historial de Cajas
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
-                {
-                <li>
-                    <a asp-controller="PosControl" asp-action="Index" style="color: #38bdf8; font-weight: 600;">
-                        <i class="fa-solid fa-desktop"></i> Tablero POS
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin"))
-                {
-                <li>
-                    <a asp-controller="CentralCash" asp-action="Index" style="color: #10b981; font-weight: 600;">
-                        <i class="fa-solid fa-vault"></i> Caja Central
-                    </a>
-                </li>
-                <li>
-                    <a asp-controller="PaymentReceipts" asp-action="Index" style="color: #ef4444; font-weight: 600;">
-                        <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Customers.View))
-                {
-                <li>
-                    <a asp-controller="Customers" asp-action="Index">
-                        <i class="fa-solid fa-users"></i> Cuentas Corrientes
-                    </a>
-                </li>
-                }
+                <div class="nav-section-label">Finanzas y ARCA</div>
+                <ul class="nav-links">
+                    @if (User.IsInRole("Admin"))
+                    {
+                        <li>
+                            <a asp-controller="CentralCash" asp-action="Index" class="@IsActive("CentralCash")">
+                                <i class="fa-solid fa-vault"></i> Caja Central
+                            </a>
+                        </li>
+                        <li>
+                            <a asp-controller="PaymentReceipts" asp-action="Index" class="@IsActive("PaymentReceipts")">
+                                <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.ElectronicInvoices.View))
+                    {
+                        <li>
+                            <a asp-controller="ElectronicInvoices" asp-action="Spool" class="@IsActive("ElectronicInvoices", "Spool")">
+                                <i class="fa-solid fa-print"></i> Spool Fiscal ARCA
+                            </a>
+                        </li>
+                        <li>
+                            <a asp-controller="ElectronicInvoices" asp-action="Audit" class="@IsActive("ElectronicInvoices", "Audit")">
+                                <i class="fa-solid fa-shield-halved"></i> Auditoría ARCA
+                            </a>
+                        </li>
+                    }
+                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
+                    {
+                        <li>
+                            <a asp-controller="Statistics" asp-action="Index" class="@IsActive("Statistics")">
+                                <i class="fa-solid fa-chart-pie"></i> Estadísticas
+                            </a>
+                        </li>
+                    }
+                </ul>
 
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
-                {
-                <li>
-                    <a asp-controller="Products" asp-action="Index">
-                        <i class="fa-solid fa-box"></i> Stock (Productos)
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
-                {
-                <li>
-                    <a asp-controller="StockTransfers" asp-action="Index" style="color: #22d3ee; font-weight: 600;">
-                        <i class="fa-solid fa-right-left"></i> Transferencias
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Branches.View))
-                {
-                <li>
-                    <a asp-controller="Branches" asp-action="Index" style="color: #f59e0b; font-weight: 600;">
-                        <i class="fa-solid fa-store"></i> Sucursales
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View) || User.HasClaim("Permission", Permissions.Config.View))
-                {
-                <li>
-                    <details class="sidebar-dropdown">
-                        <summary style="display: block; padding: 0.8rem 1rem; color: #10b981; font-weight: 600; text-decoration: none; border-radius: 8px; cursor: pointer; transition: background 0.2s; list-style: none;">
-                            <div style="display: flex; align-items: center; justify-content: space-between;">
-                                <div><i class="fa-solid fa-scale-balanced" style="margin-right: 10px; width: 20px; text-align: center;"></i> Módulo Balanzas</div>
-                                <i class="fa-solid fa-chevron-down" style="font-size: 0.8em; opacity: 0.7;"></i>
-                            </div>
-                        </summary>
-                        <ul class="nav-links" style="padding-left: 1rem; margin-top: 0.2rem;">
-                            @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
-                            {
-                            <li>
-                                <a asp-controller="Labels" asp-action="Index" style="color: #ec4899; padding: 0.6rem 1rem;">
-                                    <i class="fa-solid fa-barcode"></i> Imprimir Etiquetas
-                                </a>
-                            </li>
-                            <li>
-                                <a asp-controller="Labels" asp-action="ScaleLabels" style="color: #10b981; padding: 0.6rem 1rem;">
-                                    <i class="fa-solid fa-tag"></i> Impresión Manual
-                                </a>
-                            </li>
-                            }
-                            @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
-                            {
-                            <li>
-                                <a asp-controller="Scale" asp-action="Index" style="color: #f59e0b; padding: 0.6rem 1rem;">
-                                    <i class="fa-solid fa-upload"></i> Envío a Red
-                                </a>
-                            </li>
-                            }
-                        </ul>
-                    </details>
-                    <style>
-                        .sidebar-dropdown summary::-webkit-details-marker { display: none; }
-                        .sidebar-dropdown summary::marker { display: none; }
-                        .sidebar-dropdown[open] summary .fa-chevron-down { transform: rotate(180deg); transition: transform 0.3s; }
-                        .sidebar-dropdown summary .fa-chevron-down { transition: transform 0.3s; }
-                    </style>
-                </li>
-                }
                 @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
                 {
-                <li>
-                    <a asp-controller="Prices" asp-action="Index" style="color: #60a5fa;">
-                        <i class="fa-solid fa-tags"></i> Gestión de Precios
-                    </a>
-                </li>
+                    <div class="nav-section-label">Sistema</div>
+                    <ul class="nav-links">
+                        <li>
+                            <a asp-controller="Configuration" asp-action="Index" class="@IsActive("Configuration", "Index")">
+                                <i class="fa-solid fa-gears"></i> Ajustes Generales
+                            </a>
+                        </li>
+                        <li>
+                            <a asp-controller="Configuration" asp-action="Updates" class="@IsActive("Configuration", "Updates")">
+                                <i class="fa-solid fa-cloud-arrow-down"></i> Actualizaciones
+                            </a>
+                        </li>
+                    </ul>
                 }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Promotions.View))
-                {
-                <li>
-                    <a asp-controller="Promotions" asp-action="Index" style="color: #10b981;">
-                        <i class="fa-solid fa-percent"></i> Promociones
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
-                {
-                    <li>
-                        <a asp-controller="Purchases" asp-action="Index" style="color: #60a5fa;">
-                            <i class="fa-solid fa-truck-ramp-box"></i> Compras (Ingreso)
-                        </a>
-                    </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
-                {
-                <li>
-                    <a asp-controller="Statistics" asp-action="Index" style="color: #a855f7; font-weight: 600;">
-                        <i class="fa-solid fa-chart-pie"></i> Estadísticas
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.ElectronicInvoices.View))
-                {
+            </div>
 
-                <li>
-                    <a asp-controller="ElectronicInvoices" asp-action="Spool" style="color: #34d399; font-weight: 600;">
-                        <i class="fa-solid fa-print"></i> Spool Fiscal
-                    </a>
-                </li>
-                <li>
-                    <a asp-controller="ElectronicInvoices" asp-action="Audit">
-                        <i class="fa-solid fa-shield-halved"></i> Auditoría ARCA
-                    </a>
-                </li>
-                }
-                @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
-                {
-                    <li style="margin-top: 1.5rem; border-top: 1px solid var(--border); padding-top: 1.5rem;">
-                        <span style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1px; color: var(--text-muted); padding-left: 1rem; margin-bottom: 0.5rem; display: block;">Configuración</span>
-                    </li>
-                    <li>
-                        <a asp-controller="Configuration" asp-action="Index" style="color: #a78bfa; font-weight: 600;">
-                            <i class="fa-solid fa-gears"></i> Ajustes Generales
-                        </a>
-                    </li>
-                    <li>
-                        <a asp-controller="Configuration" asp-action="Updates" style="color: #3b82f6; font-weight: 600;">
-                            <i class="fa-solid fa-cloud-arrow-down"></i> Actualizaciones
-                        </a>
-                    </li>
-                }
-            </ul>
+            <div class="sidebar-footer">
+                <span><i class="fa-solid fa-code-branch"></i> v@appVersion</span>
+                <span style="color: var(--success); font-weight: 600;" title="@vencimiento"><i class="fa-solid fa-certificate"></i> Activo</span>
+            </div>
         </nav>
 
-        <!-- Main Content -->
-        <main class="main-content">
-            @if (User.IsInRole("Admin"))
-            {
-                var arcaSvc = Context.RequestServices.GetService(typeof(GestionQ.Infrastructure.Services.IElectronicInvoicingService)) as GestionQ.Infrastructure.Services.IElectronicInvoicingService;
-                if (arcaSvc != null)
-                {
-                    var certStatus = await arcaSvc.GetCertificateStatusAsync();
-                    if (certStatus.IsConfigured && (certStatus.IsExpired || certStatus.IsExpiringSoon))
+        <!-- Main App Shell -->
+        <div class="app-shell">
+            <header class="gq-topbar">
+                <div class="gq-topbar-left">
+                    <button type="button" class="gq-icon-btn" onclick="toggleSidebar()" title="Mostrar / Ocultar menú">
+                        <i class="fa-solid fa-bars"></i>
+                    </button>
+                    <span class="gq-topbar-title">@(ViewData["Title"] ?? "GestionQ")</span>
+                </div>
+
+                <div class="gq-topbar-right">
+                    <button type="button" class="gq-cmd-trigger" onclick="openCommandPalette()" title="Búsqueda rápida (Ctrl+K)">
+                        <i class="fa-solid fa-magnifying-glass"></i>
+                        <span class="gq-cmd-label">Buscar módulo o producto...</span>
+                        <span class="gq-kbd">Ctrl+K</span>
+                    </button>
+
+                    @if (accessibleBranches.Any())
                     {
-                        var alertCls = certStatus.IsExpired ? "alert-danger" : "alert-warning";
-                        <div class="alert @alertCls d-flex align-items-center justify-content-between mb-3 shadow-sm" role="alert">
-                            <div>
-                                <i class="fa-solid fa-certificate me-2"></i>
-                                @if (certStatus.IsExpired)
+                        <form asp-controller="Branches" asp-action="SetContext" method="post" class="gq-branch-switcher" style="margin:0;">
+                            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + Context.Request.QueryString)" />
+                            <span class="gq-branch-dot" style="background: @branchColor;"></span>
+                            <select name="branchId" onchange="this.form.submit()" class="gq-branch-select" title="Sucursal Activa">
+                                @if (canViewAllBranches)
                                 {
-                                    <strong>¡Certificado ARCA vencido!</strong><span> Venció el @certStatus.ExpiresAt?.ToString("dd/MM/yyyy"). No podrás emitir facturas electrónicas hasta renovarlo.</span>
+                                    if (!currentBranchId.HasValue)
+                                    {
+                                        <option value="all" selected>Todas (Global)</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="all">Todas (Global)</option>
+                                    }
                                 }
-                                else
+                                @foreach (var br in accessibleBranches)
                                 {
-                                    <strong>Certificado ARCA próximo a vencer:</strong><span> Vence el @certStatus.ExpiresAt?.ToString("dd/MM/yyyy") (quedan @certStatus.DaysRemaining días).</span>
+                                    if (currentBranchId == br.Id)
+                                    {
+                                        <option value="@br.Id" selected>@br.Code - @br.Name</option>
+                                    }
+                                    else
+                                    {
+                                        <option value="@br.Id">@br.Code - @br.Name</option>
+                                    }
                                 }
+                            </select>
+                        </form>
+                    }
+
+                    <button type="button" class="gq-icon-btn" id="themeModeToggle" onclick="toggleThemeMode()" title="Cambiar modo Claro / Oscuro">
+                        <i class="fa-solid fa-sun" id="themeModeIcon"></i>
+                    </button>
+
+                    <details class="gq-user-menu">
+                        <summary class="gq-user-pill">
+                            <span class="gq-user-avatar">@userInitial</span>
+                            <span class="gq-user-name">@userName</span>
+                            <i class="fa-solid fa-chevron-down" style="font-size: 0.68rem; color: var(--text-muted);"></i>
+                        </summary>
+                        <div class="gq-user-dropdown">
+                            <div class="gq-user-meta">
+                                <strong>@userName</strong>
+                                <small><i class="fa-solid fa-certificate"></i> @vencimiento</small>
+                                <small style="color: var(--text-muted);">Versión v@appVersion</small>
                             </div>
-                            <a asp-controller="AfipSettings" asp-action="Index" class="btn btn-sm btn-dark ms-3">Renovar en Configuración ARCA</a>
+                            <div style="font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.35rem; font-weight: 600;">Color de Acento</div>
+                            <div class="gq-accent-row" id="accentPicker">
+                                <button type="button" class="gq-accent-dot" data-accent="violet" style="background:#6366f1;" title="Violeta" onclick="setAccentTheme('violet')"></button>
+                                <button type="button" class="gq-accent-dot" data-accent="sapphire" style="background:#0ea5e9;" title="Zafiro" onclick="setAccentTheme('sapphire')"></button>
+                                <button type="button" class="gq-accent-dot" data-accent="emerald" style="background:#10b981;" title="Esmeralda" onclick="setAccentTheme('emerald')"></button>
+                                <button type="button" class="gq-accent-dot" data-accent="amber" style="background:#f59e0b;" title="Ámbar" onclick="setAccentTheme('amber')"></button>
+                                <button type="button" class="gq-accent-dot" data-accent="ruby" style="background:#f43f5e;" title="Rubí" onclick="setAccentTheme('ruby')"></button>
+                            </div>
+                            <form asp-controller="Account" asp-action="Logout" method="post" style="margin: 0;">
+                                <button type="submit" class="gq-logout-btn">
+                                    <i class="fa-solid fa-right-from-bracket"></i> Cerrar Sesión
+                                </button>
+                            </form>
                         </div>
+                    </details>
+                </div>
+            </header>
+
+            <main class="main-content">
+                @if (User.IsInRole("Admin"))
+                {
+                    var arcaSvc = Context.RequestServices.GetService(typeof(GestionQ.Infrastructure.Services.IElectronicInvoicingService)) as GestionQ.Infrastructure.Services.IElectronicInvoicingService;
+                    if (arcaSvc != null)
+                    {
+                        var certStatus = await arcaSvc.GetCertificateStatusAsync();
+                        if (certStatus.IsConfigured && (certStatus.IsExpired || certStatus.IsExpiringSoon))
+                        {
+                            var alertCls = certStatus.IsExpired ? "gq-alert-danger" : "gq-alert-warning";
+                            <div class="gq-alert-banner @alertCls" role="alert">
+                                <div style="display:flex;align-items:center;gap:0.65rem;">
+                                    <i class="fa-solid fa-certificate" style="color:@(certStatus.IsExpired ? "#ef4444" : "#f59e0b"); font-size:1.1rem;"></i>
+                                    <div>
+                                        @if (certStatus.IsExpired)
+                                        {
+                                            <strong>¡Certificado ARCA vencido!</strong><span> Venció el @certStatus.ExpiresAt?.ToString("dd/MM/yyyy"). No podrás emitir facturas electrónicas hasta renovarlo.</span>
+                                        }
+                                        else
+                                        {
+                                            <strong>Certificado ARCA próximo a vencer:</strong><span> Vence el @certStatus.ExpiresAt?.ToString("dd/MM/yyyy") (quedan @certStatus.DaysRemaining días).</span>
+                                        }
+                                    </div>
+                                </div>
+                                <a asp-controller="AfipSettings" asp-action="Index" class="btn-primary btn-sm">Renovar en ARCA</a>
+                            </div>
+                        }
                     }
                 }
-            }
-            @RenderBody()
-        </main>
+                @RenderBody()
+            </main>
+        </div>
+
+        <!-- Command Palette Modal (Ctrl+K) -->
+        <div class="gq-cmd-overlay" id="cmdOverlay" onclick="if(event.target===this) closeCommandPalette()">
+            <div class="gq-cmd-dialog">
+                <div class="gq-cmd-input-wrap">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input type="text" id="cmdInput" class="gq-cmd-input" data-no-uppercase="true" placeholder="Ir a módulo o buscar producto por nombre / código..." autocomplete="off" />
+                    <span class="gq-kbd">ESC</span>
+                </div>
+                <div class="gq-cmd-results" id="cmdResults"></div>
+            </div>
+        </div>
     }
     else
     {
-        <main style="display: flex; align-items: center; justify-content: center; height: 100vh; width: 100%;">
+        <main style="display: flex; align-items: center; justify-content: center; min-height: 100vh; width: 100%;">
             @RenderBody()
         </main>
     }
 
-    @if (TempData["Message"] != null)
-    {
-        <script>
-            Swal.fire({
-                icon: 'info',
-                title: 'Atención',
-                text: '@TempData["Message"]',
-                confirmButtonColor: '#3b82f6'
-            });
-        </script>
-    }
+    <!-- Non-blocking Toast Container -->
+    <div class="gq-toast-container" id="gqToastContainer"></div>
+
+    <script src="~/js/site.js" asp-append-version="true"></script>
 
     <script>
-        function toggleSidebar() {
-            const body = document.body;
-            body.classList.toggle('sidebar-collapsed');
-            const isCollapsed = body.classList.contains('sidebar-collapsed');
-            localStorage.setItem('sidebarCollapsed', isCollapsed ? 'true' : 'false');
+        function showToast(message, type) {
+            if (!message) return;
+            const container = document.getElementById('gqToastContainer');
+            if (!container) return;
+            const toast = document.createElement('div');
+            const icon = type === 'error' ? 'fa-circle-exclamation' : (type === 'success' ? 'fa-circle-check' : 'fa-circle-info');
+            const iconColor = type === 'error' ? '#ef4444' : (type === 'success' ? '#10b981' : '#38bdf8');
+            toast.className = 'gq-toast gq-toast-' + (type || 'info');
+            toast.innerHTML = `<i class="fa-solid ${icon}" style="color:${iconColor}; margin-top:2px;"></i><div style="flex:1;"></div><button type="button" class="gq-toast-close" onclick="this.parentElement.remove()">&times;</button>`;
+            toast.querySelector('div').textContent = message;
+            container.appendChild(toast);
+            setTimeout(() => { if (toast.parentElement) toast.remove(); }, 5000);
         }
 
-        window.addEventListener('message', function(event) {
+        function toggleSidebar() {
+            if (window.innerWidth <= 1024) {
+                document.body.classList.toggle('sidebar-mobile-open');
+            } else {
+                document.body.classList.toggle('sidebar-collapsed');
+                localStorage.setItem('sidebarCollapsed', document.body.classList.contains('sidebar-collapsed') ? 'true' : 'false');
+            }
+        }
+
+        function closeMobileSidebar() {
+            document.body.classList.remove('sidebar-mobile-open');
+        }
+
+        function updateThemeIcon() {
+            const icon = document.getElementById('themeModeIcon');
+            if (!icon) return;
+            const isLight = document.body.getAttribute('data-mode') === 'light';
+            icon.className = isLight ? 'fa-solid fa-moon' : 'fa-solid fa-sun';
+        }
+
+        function toggleThemeMode() {
+            const isLight = document.body.getAttribute('data-mode') === 'light';
+            if (isLight) {
+                document.body.removeAttribute('data-mode');
+                document.documentElement.removeAttribute('data-mode');
+                localStorage.setItem('gqThemeMode', 'dark');
+            } else {
+                document.body.setAttribute('data-mode', 'light');
+                document.documentElement.setAttribute('data-mode', 'light');
+                localStorage.setItem('gqThemeMode', 'light');
+            }
+            updateThemeIcon();
+        }
+        updateThemeIcon();
+
+        function setAccentTheme(theme) {
+            document.body.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-theme', theme);
+            localStorage.setItem('gqAccentTheme', theme);
+            updateAccentDots();
+        }
+
+        function updateAccentDots() {
+            const cur = document.body.getAttribute('data-theme') || 'violet';
+            document.querySelectorAll('#accentPicker .gq-accent-dot').forEach(dot => {
+                dot.classList.toggle('active', dot.getAttribute('data-accent') === cur);
+            });
+        }
+        updateAccentDots();
+
+        // Command Palette (Ctrl+K)
+        const gqNavItems = [
+            { title: 'Dashboard', url: '/Home/Index', icon: 'fa-chart-line', group: 'Módulos' },
+            { title: 'Tablero POS en Vivo', url: '/PosControl/Index', icon: 'fa-desktop', group: 'Módulos' },
+            { title: 'Historial de Ventas', url: '/Sales/Index', icon: 'fa-receipt', group: 'Módulos' },
+            { title: 'Stock de Productos', url: '/Products/Index', icon: 'fa-box', group: 'Módulos' },
+            { title: 'Nuevo Producto', url: '/Products/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Gestión de Precios', url: '/Prices/Index', icon: 'fa-tags', group: 'Módulos' },
+            { title: 'Comparar Precios entre Sucursales', url: '/Prices/Compare', icon: 'fa-table-columns', group: 'Módulos' },
+            { title: 'Compras (Ingreso Mercadería)', url: '/Purchases/Index', icon: 'fa-truck-ramp-box', group: 'Módulos' },
+            { title: 'Nueva Compra', url: '/Purchases/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Transferencias entre Sucursales', url: '/StockTransfers/Index', icon: 'fa-right-left', group: 'Módulos' },
+            { title: 'Nueva Transferencia de Stock', url: '/StockTransfers/Create', icon: 'fa-right-left', group: 'Acciones' },
+            { title: 'Sucursales', url: '/Branches/Index', icon: 'fa-store', group: 'Módulos' },
+            { title: 'Caja Central', url: '/CentralCash/Index', icon: 'fa-vault', group: 'Módulos' },
+            { title: 'Historial de Cajas', url: '/CashRegisters/Index', icon: 'fa-cash-register', group: 'Módulos' },
+            { title: 'Cuentas Corrientes (Clientes)', url: '/Customers/Index', icon: 'fa-users', group: 'Módulos' },
+            { title: 'Spool Fiscal ARCA', url: '/ElectronicInvoices/Spool', icon: 'fa-print', group: 'Fiscal ARCA' },
+            { title: 'Auditoría ARCA', url: '/ElectronicInvoices/Audit', icon: 'fa-shield-halved', group: 'Fiscal ARCA' },
+            { title: 'Configuración AFIP / ARCA', url: '/AfipSettings/Index', icon: 'fa-certificate', group: 'Fiscal ARCA' },
+            { title: 'Estadísticas', url: '/Statistics/Index', icon: 'fa-chart-pie', group: 'Módulos' },
+            { title: 'Imprimir Etiquetas', url: '/Labels/Index', icon: 'fa-barcode', group: 'Balanzas' },
+            { title: 'Ajustes Generales', url: '/Configuration/Index', icon: 'fa-gears', group: 'Sistema' }
+        ];
+
+        let cmdSearchTimer = null;
+
+        function openCommandPalette() {
+            const ov = document.getElementById('cmdOverlay');
+            const inp = document.getElementById('cmdInput');
+            if (!ov || !inp) return;
+            ov.classList.add('open');
+            inp.value = '';
+            renderCmdResults('');
+            setTimeout(() => inp.focus(), 20);
+        }
+
+        function closeCommandPalette() {
+            const ov = document.getElementById('cmdOverlay');
+            if (ov) ov.classList.remove('open');
+        }
+
+        function renderCmdResults(term, products) {
+            const res = document.getElementById('cmdResults');
+            if (!res) return;
+            const q = (term || '').trim().toLowerCase();
+            const matches = gqNavItems.filter(x => !q || x.title.toLowerCase().includes(q) || x.group.toLowerCase().includes(q)).slice(0, 8);
+            let html = '';
+            if (matches.length) {
+                html += '<div class="gq-cmd-group-title">Navegación</div>';
+                for (const m of matches) {
+                    html += `<a class="gq-cmd-item" href="${m.url}"><span class="gq-cmd-item-left"><i class="fa-solid ${m.icon}"></i><span>${m.title}</span></span><span class="gq-badge gq-badge-neutral">${m.group}</span></a>`;
+                }
+            }
+            if (products && products.length) {
+                html += '<div class="gq-cmd-group-title">Productos</div>';
+                for (const p of products) {
+                    html += `<a class="gq-cmd-item" href="/Products/Edit/${p.id}"><span class="gq-cmd-item-left"><i class="fa-solid fa-box"></i><span>${p.name}</span></span><span class="gq-badge gq-badge-success">$${Number(p.price || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })} · Stock ${p.stock}</span></a>`;
+                }
+            }
+            if (!html) {
+                html = '<div style="padding:1.5rem;text-align:center;color:var(--text-muted);font-size:0.86rem;">Sin resultados para esa búsqueda.</div>';
+            }
+            res.innerHTML = html;
+        }
+
+        document.addEventListener('keydown', function (e) {
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+                e.preventDefault();
+                openCommandPalette();
+            } else if (e.key === 'Escape') {
+                closeCommandPalette();
+                closeMobileSidebar();
+            }
+        });
+
+        const cmdInp = document.getElementById('cmdInput');
+        if (cmdInp) {
+            cmdInp.addEventListener('input', function () {
+                const q = this.value.trim();
+                renderCmdResults(q);
+                clearTimeout(cmdSearchTimer);
+                if (q.length >= 2) {
+                    cmdSearchTimer = setTimeout(async () => {
+                        try {
+                            const resp = await fetch('/Products/Search?q=' + encodeURIComponent(q));
+                            if (resp.ok) {
+                                const prods = await resp.json();
+                                renderCmdResults(q, prods);
+                            }
+                        } catch { }
+                    }, 220);
+                }
+            });
+        }
+
+        window.addEventListener('message', function (event) {
             if (event.data && event.data.type === 'PRINT_TICKET') {
                 if (window.chrome && window.chrome.webview) {
                     window.chrome.webview.postMessage(event.data.payload);
@@ -403,8 +636,20 @@
         });
     </script>
 
+    @if (TempData["Success"] != null)
+    {
+        <script>showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(TempData["Success"]?.ToString())), 'success');</script>
+    }
+    @if (TempData["Message"] != null)
+    {
+        <script>showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(TempData["Message"]?.ToString())), 'info');</script>
+    }
+    @if (TempData["Error"] != null || TempData["ErrorMessage"] != null)
+    {
+        <script>showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize((TempData["Error"] ?? TempData["ErrorMessage"])?.ToString())), 'error');</script>
+    }
+
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 
 </html>
-

@@ -1,27 +1,27 @@
 @model IEnumerable<GestionQ.Domain.Entities.Product>
+@using GestionQ.Web.Models
 @{
     ViewData["Title"] = "Gestión de Precios por Sucursal";
     var branches = ViewBag.Branches as List<GestionQ.Domain.Entities.Branch> ?? new();
     var selectedBranch = ViewBag.SelectedBranch as GestionQ.Domain.Entities.Branch;
     int selectedBranchId = (int)(ViewBag.SelectedBranchId ?? (selectedBranch?.Id ?? 1));
     var branchProductMap = ViewBag.BranchProductMap as Dictionary<int, GestionQ.Domain.Entities.BranchProduct> ?? new();
+    var latestPriceMap = ViewBag.LatestPriceMap as Dictionary<int, GestionQ.Domain.Entities.ProductPrice> ?? new();
+    var pagination = ViewBag.Pagination as PaginationViewModel;
     var branchColor = selectedBranch != null && !string.IsNullOrWhiteSpace(selectedBranch.BadgeColor) ? selectedBranch.BadgeColor : "#3b82f6";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1.5rem; gap: 1rem; flex-wrap: wrap;">
+<div class="top-bar">
     <div>
         <h1 class="page-title" style="margin-bottom: 0.25rem;">Gestión de Precios por Sucursal</h1>
         @if (selectedBranch != null)
         {
-            <div style="display: flex; align-items: center; gap: 0.5rem;">
-                <span style="color: var(--text-muted); font-size: 0.9rem;">Editando lista de precios de:</span>
-                <span style="padding: 0.2rem 0.65rem; border-radius: 6px; font-size: 0.85rem; font-weight: 700; background: @(branchColor)22; color: @branchColor; border: 1px solid @(branchColor)55;">
-                    @selectedBranch.Code - @selectedBranch.Name
-                </span>
-            </div>
+            <span class="gq-badge" style="background: @(branchColor)22; color: @branchColor; border: 1px solid @(branchColor)55;">
+                <i class="fa-solid fa-store"></i> @selectedBranch.Code - @selectedBranch.Name
+            </span>
         }
     </div>
-    <div style="display: flex; gap: 0.75rem; flex-wrap: wrap;">
+    <div class="top-bar-actions">
         <a asp-action="Compare" class="btn-secondary">
             <i class="fa-solid fa-table-columns"></i> Comparar entre Sucursales
         </a>
@@ -90,68 +90,80 @@
 </div>
 
 <div class="glass-panel">
-    <table class="table" id="pricesTable">
-        <thead>
-            <tr>
-                <th>Código</th>
-                <th>Producto</th>
-                <th style="text-align: right;">Stock Suc.</th>
-                <th>IVA</th>
-                <th>Costo Base ($)</th>
-                <th>Margen (%)</th>
-                <th>Imp. Int ($)</th>
-                <th style="color: var(--accent);">Precio Sucursal ($)</th>
-                <th style="text-align: right;">Acciones</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var product in Model)
-            {
-                branchProductMap.TryGetValue(product.Id, out var bp);
-                var latest = product.PriceHistory
-                    .Where(p => p.BranchId == selectedBranchId)
-                    .OrderByDescending(p => p.UpdateDate)
-                    .FirstOrDefault()
-                    ?? product.PriceHistory.OrderByDescending(p => p.UpdateDate).FirstOrDefault();
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-tags"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No se encontraron productos para editar precios</div>
+            <div style="font-size: 0.85rem;">Probá cambiando el rubro o limpiando el filtro de búsqueda.</div>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table" id="pricesTable">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Producto</th>
+                        <th style="text-align: right;">Stock Suc.</th>
+                        <th>IVA</th>
+                        <th>Costo Base ($)</th>
+                        <th>Margen (%)</th>
+                        <th>Imp. Int ($)</th>
+                        <th style="color: var(--accent);">Precio Sucursal ($)</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var product in Model)
+                    {
+                        branchProductMap.TryGetValue(product.Id, out var bp);
+                        latestPriceMap.TryGetValue(product.Id, out var latest);
 
-                decimal baseCost = bp != null && bp.BaseCost > 0 ? bp.BaseCost : (latest?.BaseCost ?? 0m);
-                decimal marginVal = bp != null && (bp.ProfitMargin != 0 || bp.BaseCost > 0) ? bp.ProfitMargin : (latest?.ProfitMargin ?? 0m);
-                decimal taxVal = bp != null ? bp.InternalTax : (latest?.InternalTax ?? 0m);
-                decimal priceVal = bp != null ? bp.Price : product.Price;
-                decimal stockVal = bp?.Stock ?? 0m;
+                        decimal baseCost = bp != null && bp.BaseCost > 0 ? bp.BaseCost : (latest?.BaseCost ?? 0m);
+                        decimal marginVal = bp != null && (bp.ProfitMargin != 0 || bp.BaseCost > 0) ? bp.ProfitMargin : (latest?.ProfitMargin ?? 0m);
+                        decimal taxVal = bp != null ? bp.InternalTax : (latest?.InternalTax ?? 0m);
+                        decimal priceVal = bp != null ? bp.Price : product.Price;
+                        decimal stockVal = bp?.Stock ?? 0m;
 
-                <tr data-id="@product.Id">
-                    <td style="opacity: 0.6;">@product.InternalCode</td>
-                    <td style="font-weight: 600;">@product.Name</td>
-                    <td style="text-align: right; color: @(stockVal > 0 ? "#10b981" : "#94a3b8"); font-weight: 600;">@stockVal.ToString("0.##")</td>
-                    <td>
-                        <select class="form-control inline-edit vat-input" style="width: 115px;">
-                            @foreach (var v in (ViewBag.VatRates as IEnumerable<GestionQ.Domain.Entities.VatRate> ?? Enumerable.Empty<GestionQ.Domain.Entities.VatRate>()))
-                            {
-                                <option value="@v.Id" selected="@(product.VatRateId == v.Id ? "selected" : null)" data-rate="@v.Rate">@v.Name (@v.Rate%)</option>
-                            }
-                        </select>
-                    </td>
-                    <td>
-                        <input type="number" class="form-control inline-edit cost-input" value="@baseCost.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
-                    </td>
-                    <td>
-                        <input type="number" class="form-control inline-edit margin-input" value="@marginVal.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)" step="0.1" />
-                    </td>
-                    <td>
-                        <input type="number" class="form-control inline-edit tax-input" value="@taxVal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
-                    </td>
-                    <td>
-                        <input type="number" class="form-control inline-edit final-price-input" style="font-weight: 700; color: var(--accent); font-size: 1.05rem; width: 120px;" value="@priceVal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
-                    </td>
-                    <td style="text-align: right; display: flex; gap: 0.5rem; justify-content: flex-end;">
-                        <button class="btn-primary update-btn" style="padding: 0.3rem 0.8rem; font-size: 0.85rem;">Modificar</button>
-                        <a asp-action="History" asp-route-id="@product.Id" class="btn-secondary" title="Ver Historial" style="padding: 0.3rem 0.6rem;">📜</a>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+                        <tr data-id="@product.Id">
+                            <td style="color: var(--text-muted); font-family: ui-monospace, monospace;">@product.InternalCode</td>
+                            <td style="font-weight: 600;">@product.Name</td>
+                            <td style="text-align: right; color: @(stockVal > 0 ? "#10b981" : "var(--text-muted)"); font-weight: 600;">@stockVal.ToString("0.##")</td>
+                            <td>
+                                <select class="form-control inline-edit vat-input" style="width: 118px;">
+                                    @foreach (var v in (ViewBag.VatRates as IEnumerable<GestionQ.Domain.Entities.VatRate> ?? Enumerable.Empty<GestionQ.Domain.Entities.VatRate>()))
+                                    {
+                                        <option value="@v.Id" selected="@(product.VatRateId == v.Id ? "selected" : null)" data-rate="@v.Rate">@v.Name (@v.Rate%)</option>
+                                    }
+                                </select>
+                            </td>
+                            <td>
+                                <input type="number" class="form-control inline-edit cost-input" value="@baseCost.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
+                            </td>
+                            <td>
+                                <input type="number" class="form-control inline-edit margin-input" value="@marginVal.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)" step="0.1" />
+                            </td>
+                            <td>
+                                <input type="number" class="form-control inline-edit tax-input" value="@taxVal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
+                            </td>
+                            <td>
+                                <input type="number" class="form-control inline-edit final-price-input" style="font-weight: 700; color: var(--accent); font-size: 1rem; width: 120px;" value="@priceVal.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" />
+                            </td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div style="display: inline-flex; gap: 0.4rem;">
+                                    <button class="btn-primary btn-sm update-btn">Modificar</button>
+                                    <a asp-action="History" asp-route-id="@product.Id" class="btn-secondary btn-sm" title="Ver Historial"><i class="fa-solid fa-clock-rotate-left"></i></a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_Pagination", pagination)
+    }
 </div>
 
 <!-- Bulk Update Modal -->
@@ -205,20 +217,22 @@
 
 <style>
     .inline-edit {
-        background: rgba(255,255,255,0.05);
-        border: 1px solid transparent;
-        padding: 0.3rem 0.5rem;
-        width: 95px;
-        transition: all 0.2s;
+        background: var(--bg-input);
+        border: 1px solid var(--border);
+        padding: 0.34rem 0.5rem;
+        width: 96px;
+        transition: border-color 0.15s, background-color 0.15s;
     }
     .inline-edit:focus {
-        background: rgba(0,0,0,0.3);
         border-color: var(--accent);
+    }
+    tr.price-row-dirty {
+        background: rgba(245, 158, 11, 0.08) !important;
     }
     .modal-overlay {
         position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-        background: rgba(0,0,0,0.8); backdrop-filter: blur(10px);
-        z-index: 1000; display: flex; align-items: center; justify-content: center;
+        background: rgba(2, 6, 23, 0.72); backdrop-filter: blur(4px);
+        z-index: 1060; display: flex; align-items: center; justify-content: center;
     }
 </style>
 
@@ -234,6 +248,7 @@
         document.querySelectorAll('.inline-edit').forEach(input => {
             input.addEventListener('input', function () {
                 const row = this.closest('tr');
+                row.classList.add('price-row-dirty');
                 if (this.classList.contains('final-price-input')) {
                     calculateMarginFromFinalPrice(row);
                 } else {
@@ -293,8 +308,12 @@
 
                     if (response.ok) {
                         const result = await response.json();
+                        row.classList.remove('price-row-dirty');
                         this.innerText = applyAll ? `OK (${result.branchesUpdated} suc.)` : 'OK!';
                         this.style.background = '#10b981';
+                        if (typeof showToast === 'function') {
+                            showToast(applyAll ? `Precio replicado en ${result.branchesUpdated} sucursal(es).` : 'Precio actualizado correctamente.', 'success');
+                        }
                         setTimeout(() => {
                             this.innerText = btnOriginalText;
                             this.style.background = '';

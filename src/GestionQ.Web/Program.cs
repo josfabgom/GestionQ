@@ -18,6 +18,11 @@ builder.WebHost.UseUrls("http://*:5144");
 builder.Host.UseWindowsService();
 
 // Add services to the container.
+builder.Services.AddMemoryCache();
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+});
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<GestionQ.Web.Services.IBranchContextService, GestionQ.Web.Services.BranchContextService>();
@@ -98,6 +103,7 @@ app.UseRequestLocalization(new RequestLocalizationOptions
     SupportedUICultures = new List<System.Globalization.CultureInfo> { cultureInfo }
 });
 
+app.UseResponseCompression();
 app.UseHttpsRedirection();
 app.UseRouting();
 
@@ -106,7 +112,13 @@ app.UseAuthorization();
 
 app.UseMiddleware<GestionQ.Web.Middleware.LicenseMiddleware>();
 
-app.UseStaticFiles();
+app.UseStaticFiles(new StaticFileOptions
+{
+    OnPrepareResponse = ctx =>
+    {
+        ctx.Context.Response.Headers["Cache-Control"] = "public,max-age=604800";
+    }
+});
 
 app.MapControllerRoute(
     name: "default",

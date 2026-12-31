@@ -5,6 +5,12 @@
 @{
     ViewData["Title"] = "Iniciar Sesión";
     Layout = null;
+    string companyDisplayName = Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ";
+    string appVersion = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.2.0";
+    var webRoot = Env.WebRootPath ?? Env.ContentRootPath ?? "";
+    var logoPath = System.IO.Path.Combine(webRoot, "images", "logo.png");
+    var hasLogo = System.IO.File.Exists(logoPath);
+    long logoVersion = hasLogo ? System.IO.File.GetLastWriteTimeUtc(logoPath).Ticks : 0;
 }
 <!DOCTYPE html>
 <html lang="es">
@@ -12,59 +18,189 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>@ViewData["Title"] - @(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</title>
+    <title>@ViewData["Title"] - @companyDisplayName</title>
     <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <script>
+        (function () {
+            if (localStorage.getItem('gqThemeMode') === 'light') {
+                document.documentElement.setAttribute('data-mode', 'light');
+            }
+            var accent = localStorage.getItem('gqAccentTheme');
+            if (accent) document.documentElement.setAttribute('data-theme', accent);
+        })();
+    </script>
+    <style>
+        .login-page {
+            min-height: 100vh;
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 1.5rem;
+            background: radial-gradient(circle at top right, var(--accent-soft), transparent 45%), var(--bg-dark-1);
+        }
+        .login-card {
+            width: 100%;
+            max-width: 420px;
+            background: var(--bg-panel);
+            border: 1px solid var(--border-strong);
+            border-radius: 18px;
+            padding: 2.25rem 2rem;
+            box-shadow: var(--shadow-md);
+        }
+        .login-brand {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            text-align: center;
+            margin-bottom: 1.75rem;
+        }
+        .login-logo-box {
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            background: var(--accent-soft);
+            border: 1px solid var(--border);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin-bottom: 0.9rem;
+            overflow: hidden;
+        }
+        .login-logo-box img {
+            max-width: 52px;
+            max-height: 52px;
+            object-fit: contain;
+        }
+        .login-input-wrap {
+            position: relative;
+        }
+        .login-input-wrap .login-icon {
+            position: absolute;
+            left: 12px;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+        .login-input-wrap input {
+            padding-left: 2.35rem;
+            padding-right: 2.4rem;
+            height: 42px;
+        }
+        .login-eye-btn {
+            position: absolute;
+            right: 8px;
+            top: 50%;
+            transform: translateY(-50%);
+            background: none;
+            border: none;
+            color: var(--text-muted);
+            cursor: pointer;
+            padding: 4px 6px;
+        }
+        .login-eye-btn:hover {
+            color: var(--text-main);
+        }
+    </style>
 </head>
 
-<body style="display: flex; align-items: center; justify-content: center; height: 100vh;">
-    <div class="glass-panel" style="width: 100%; max-width: 400px; text-align: center;">
-        <h2
-            style="color: var(--accent); margin-bottom: 2rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem;">
-            @{
-                var webRoot = Env.WebRootPath ?? Env.ContentRootPath ?? "";
-                var logoPath = System.IO.Path.Combine(webRoot, "images", "logo.png");
-                var hasLogo = System.IO.File.Exists(logoPath);
+<body data-theme="@(Configuration["UI:Theme"] ?? "violet")" style="display: block;">
+    <script>
+        (function () {
+            if (localStorage.getItem('gqThemeMode') === 'light') {
+                document.body.setAttribute('data-mode', 'light');
             }
-                @if (hasLogo)
-            {
-                <img src="~/images/logo.png?v=@DateTime.Now.Ticks" style="max-height: 55px;" alt="Logo" />
-                <span>@(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</span>
-            }
-            else
-            {
-                <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                    stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 2L2 7l10 5 10-5-10-5z"></path>
-                    <path d="M2 17l10 5 10-5"></path>
-                    <path d="M2 12l10 5 10-5"></path>
-                </svg>
-                <span>@(Configuration["CompanyInfo:FantasyName"] ?? Configuration["CompanyInfo:Name"] ?? "GestionQ")</span>
-            }
-        </h2>
-        <form asp-action="Login" asp-route-returnurl="@ViewData["ReturnUrl"]" method="post" style="text-align: left;">
-            <div asp-validation-summary="ModelOnly" class="text-danger"
-                style="color: #ef4444; margin-bottom: 1rem; font-size: 0.9rem;"></div>
-            <div class="form-group">
-                <label asp-for="UserName" class="control-label">Usuario</label>
-                <input asp-for="UserName" class="form-control" placeholder="admin" />
-                <span asp-validation-for="UserName" class="text-danger" style="color: #ef4444; font-size: 0.85rem;"></span>
+            var accent = localStorage.getItem('gqAccentTheme');
+            if (accent) document.body.setAttribute('data-theme', accent);
+        })();
+    </script>
+
+    <div class="login-page">
+        <div class="login-card">
+            <div class="login-brand">
+                <div class="login-logo-box">
+                    @if (hasLogo)
+                    {
+                        <img src="~/images/logo.png?v=@logoVersion" alt="Logo" />
+                    }
+                    else
+                    {
+                        <i class="fa-solid fa-layer-group" style="font-size: 1.75rem; color: var(--accent);"></i>
+                    }
+                </div>
+                <h1 style="font-size: 1.4rem; margin: 0;">@companyDisplayName</h1>
+                <p style="font-size: 0.84rem; color: var(--text-muted); margin-top: 0.25rem;">Backoffice Central · Gestión Multi-Sucursal</p>
             </div>
-            <div class="form-group">
-                <label asp-for="Password" class="control-label">Contraseña</label>
-                <input asp-for="Password" class="form-control" placeholder="••••••••" />
-                <span asp-validation-for="Password" class="text-danger"
-                    style="color: #ef4444; font-size: 0.85rem;"></span>
+
+            <form asp-action="Login" asp-route-returnurl="@ViewData["ReturnUrl"]" method="post">
+                <div asp-validation-summary="ModelOnly" style="color: #ef4444; margin-bottom: 1rem; font-size: 0.85rem;"></div>
+
+                <div class="form-group">
+                    <label asp-for="UserName">Usuario</label>
+                    <div class="login-input-wrap">
+                        <i class="fa-solid fa-user login-icon"></i>
+                        <input asp-for="UserName" class="form-control" data-no-uppercase="true" placeholder="Ingresá tu usuario" autocomplete="username" autofocus />
+                    </div>
+                    <span asp-validation-for="UserName" style="color: #ef4444; font-size: 0.8rem;"></span>
+                </div>
+
+                <div class="form-group">
+                    <label asp-for="Password">Contraseña</label>
+                    <div class="login-input-wrap">
+                        <i class="fa-solid fa-lock login-icon"></i>
+                        <input asp-for="Password" id="loginPassword" class="form-control" data-no-uppercase="true" placeholder="••••••••" autocomplete="current-password" />
+                        <button type="button" class="login-eye-btn" onclick="toggleLoginPass()" title="Mostrar / Ocultar contraseña">
+                            <i class="fa-solid fa-eye" id="loginEyeIcon"></i>
+                        </button>
+                    </div>
+                    <span asp-validation-for="Password" style="color: #ef4444; font-size: 0.8rem;"></span>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.35rem;">
+                    <label style="display: flex; align-items: center; gap: 0.45rem; cursor: pointer; font-size: 0.84rem; color: var(--text-secondary); margin: 0;">
+                        <input asp-for="RememberMe" />
+                        <span>Mantener sesión iniciada</span>
+                    </label>
+                </div>
+
+                <button type="submit" class="btn-primary" style="width: 100%; height: 44px; font-size: 0.94rem;">
+                    <i class="fa-solid fa-right-to-bracket"></i> Ingresar al Sistema
+                </button>
+            </form>
+
+            <div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; font-size: 0.76rem; color: var(--text-muted);">
+                <span>GestionQ v@appVersion</span>
+                <button type="button" onclick="toggleLoginMode()" style="background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.78rem;">
+                    <i class="fa-solid fa-circle-half-stroke"></i> Claro / Oscuro
+                </button>
             </div>
-            <div class="form-group" style="display: flex; align-items: center; gap: 0.5rem;">
-                <input asp-for="RememberMe" />
-                <label asp-for="RememberMe" style="margin: 0;">Recordarme</label>
-            </div>
-            <div class="form-group" style="margin-top: 2rem;">
-                <button type="submit" class="btn-primary" style="width: 100%; padding: 0.8rem;">Entrar al
-                    Sistema</button>
-            </div>
-        </form>
+        </div>
     </div>
+
+    <script>
+        function toggleLoginPass() {
+            const inp = document.getElementById('loginPassword');
+            const icon = document.getElementById('loginEyeIcon');
+            if (!inp) return;
+            const show = inp.type === 'password';
+            inp.type = show ? 'text' : 'password';
+            if (icon) icon.className = show ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye';
+        }
+        function toggleLoginMode() {
+            const isLight = document.body.getAttribute('data-mode') === 'light';
+            if (isLight) {
+                document.body.removeAttribute('data-mode');
+                document.documentElement.removeAttribute('data-mode');
+                localStorage.setItem('gqThemeMode', 'dark');
+            } else {
+                document.body.setAttribute('data-mode', 'light');
+                document.documentElement.setAttribute('data-mode', 'light');
+                localStorage.setItem('gqThemeMode', 'light');
+            }
+        }
+    </script>
 </body>
 
 </html>

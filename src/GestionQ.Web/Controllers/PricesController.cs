@@ -24,27 +24,32 @@ namespace GestionQ.Web.Controllers
             _branchContext = branchContext;
         }
 
-        public async Task<IActionResult> Index(string q, int? categoryId, int? subCategoryId, int? purchaseId, int? branchId)
+        public async Task<IActionResult> Index(string? q, int? categoryId, int? subCategoryId, int? purchaseId, int? branchId, int page = 1, int pageSize = 50)
         {
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+
             var accessibleBranches = await _branchContext.GetAccessibleBranchesAsync();
             int selectedBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync(branchId);
             var selectedBranch = accessibleBranches.FirstOrDefault(b => b.Id == selectedBranchId)
                                  ?? accessibleBranches.FirstOrDefault();
 
             var query = _context.Products
+                .AsNoTracking()
                 .Include(p => p.SubCategory)
                     .ThenInclude(s => s!.Category)
                 .Include(p => p.VatRate)
-                .Include(p => p.PriceHistory)
                 .Where(p => !p.IsDepartment)
                 .AsQueryable();
 
-            if (!string.IsNullOrEmpty(q))
+            if (!string.IsNullOrWhiteSpace(q))
             {
-                q = q.ToLower();
-                query = query.Where(p => p.Name.ToLower().Contains(q) ||
-                                         p.InternalCode.ToString().Contains(q) ||
-                                         (p.Barcode != null && p.Barcode.Contains(q)));
+                var term = q.Trim();
+                bool isNum = int.TryParse(term, out int codeNum);
+                query = query.Where(p => p.Name.Contains(term) ||
+                                         (isNum && p.InternalCode == codeNum) ||
+                                         p.InternalCode.ToString().Contains(term) ||
+                                         (p.Barcode != null && p.Barcode.Contains(term)));
             }
 
             if (categoryId.HasValue)
@@ -56,6 +61,7 @@ namespace GestionQ.Web.Controllers
             if (purchaseId.HasValue)
             {
                 var productIdsInPurchase = await _context.PurchaseItems
+                    .AsNoTracking()
                     .Where(pi => pi.PurchaseId == purchaseId.Value)
                     .Select(pi => pi.ProductId)
                     .Distinct()
@@ -64,25 +70,48 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(p => productIdsInPurchase.Contains(p.Id));
             }
 
-            var products = await query.OrderBy(p => p.Name).ToListAsync();
+            int totalItems = await query.CountAsync();
+            var products = await query
+                .OrderBy(p => p.Name)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            var pageProductIds = products.Select(p => p.Id).ToList();
 
             var branchProductMap = await _context.BranchProducts
                 .AsNoTracking()
-                .Where(bp => bp.BranchId == selectedBranchId)
+                .Where(bp => bp.BranchId == selectedBranchId && pageProductIds.Contains(bp.ProductId))
                 .ToDictionaryAsync(bp => bp.ProductId);
+
+            // Cargar solo el historial más reciente para los productos de esta página (evita traer miles de registros históricos)
+            var recentHistoryRows = await _context.ProductPrices
+                .AsNoTracking()
+                .Where(pp => pageProductIds.Contains(pp.ProductId))
+                .OrderByDescending(pp => pp.UpdateDate)
+                .ToListAsync();
+
+            var latestPriceMap = recentHistoryRows
+                .GroupBy(pp => pp.ProductId)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.FirstOrDefault(x => x.BranchId == selectedBranchId) ?? g.First());
 
             ViewBag.Branches = accessibleBranches;
             ViewBag.SelectedBranch = selectedBranch;
             ViewBag.SelectedBranchId = selectedBranchId;
             ViewBag.BranchProductMap = branchProductMap;
-            ViewBag.Categories = await _context.Categories.OrderBy(c => c.Name).ToListAsync();
-            ViewBag.VatRates = await _context.VatRates.ToListAsync();
+            ViewBag.LatestPriceMap = latestPriceMap;
+            ViewBag.Categories = await _context.Categories.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
+            ViewBag.VatRates = await _context.VatRates.AsNoTracking().ToListAsync();
             ViewBag.RecentPurchases = await _context.Purchases
+                .AsNoTracking()
                 .Include(p => p.Supplier)
                 .Include(p => p.Branch)
                 .OrderByDescending(p => p.Date)
                 .Take(20)
                 .ToListAsync();
+            ViewBag.Pagination = new GestionQ.Web.Models.PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
 
             return View(products);
         }

@@ -40,9 +40,12 @@ namespace GestionQ.Web.Controllers
             _stockService = stockService;
         }
 
-        public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? customerName, string? ticketNumber)
+        public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? customerName, string? ticketNumber, string? statusFilter, int page = 1, int pageSize = 50)
         {
-            if (!startDate.HasValue && !endDate.HasValue && string.IsNullOrEmpty(customerName) && string.IsNullOrEmpty(ticketNumber))
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+
+            if (!startDate.HasValue && !endDate.HasValue && string.IsNullOrEmpty(customerName) && string.IsNullOrEmpty(ticketNumber) && string.IsNullOrEmpty(statusFilter))
             {
                 // Default to today's sales
                 startDate = DateTime.Today;
@@ -52,6 +55,7 @@ namespace GestionQ.Web.Controllers
             var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
 
             var query = _context.Sales
+                .AsNoTracking()
                 .Include(s => s.Customer)
                 .Include(s => s.PointOfSale)
                 .Include(s => s.Branch)
@@ -72,46 +76,72 @@ namespace GestionQ.Web.Controllers
                 var end = endDate.Value.Date.AddDays(1);
                 query = query.Where(s => s.Date < end);
             }
-                if (!string.IsNullOrEmpty(customerName))
+            if (!string.IsNullOrWhiteSpace(customerName))
+            {
+                query = query.Where(s => s.Customer != null && s.Customer.Name.Contains(customerName.Trim()));
+            }
+            if (!string.IsNullOrWhiteSpace(ticketNumber))
+            {
+                var ticketClean = ticketNumber.Trim();
+                if (ticketClean.Contains("-") || ticketClean.Contains("."))
                 {
-                    query = query.Where(s => s.Customer != null && s.Customer.Name.Contains(customerName));
-                }
-                if (!string.IsNullOrEmpty(ticketNumber))
-                {
-                    var ticketClean = ticketNumber.Trim();
-                    if (ticketClean.Contains("-") || ticketClean.Contains("."))
-                    {
-                        var sep = ticketClean.Contains("-") ? '-' : '.';
-                        var parts = ticketClean.Split(sep);
-                        if (parts.Length == 2 && int.TryParse(parts[0], out int posNumber) && int.TryParse(parts[1], out int saleId))
-                        {
-                            query = query.Where(s =>
-                                (s.PointOfSale != null && s.PointOfSale.PosNumber == posNumber && (s.PosTicketNumber == saleId || s.Id == saleId)) ||
-                                (s.ElectronicInvoice != null && s.ElectronicInvoice.PointOfSaleNumber == posNumber && s.ElectronicInvoice.InvoiceNumber == saleId));
-                        }
-                    }
-                    else if (int.TryParse(ticketClean, out int exactId))
-                    {
-                        // Si ingresan solo el número de comprobante sin punto de venta, buscamos coincidencia exacta o parcial (ticket interno o comprobante ARCA)
-                        query = query.Where(s =>
-                            s.PosTicketNumber == exactId ||
-                            s.Id.ToString().Contains(exactId.ToString()) ||
-                            (s.ElectronicInvoice != null && s.ElectronicInvoice.InvoiceNumber == exactId));
-                    }
-                    else
+                    var sep = ticketClean.Contains("-") ? '-' : '.';
+                    var parts = ticketClean.Split(sep);
+                    if (parts.Length == 2 && int.TryParse(parts[0], out int posNumber) && int.TryParse(parts[1], out int saleId))
                     {
                         query = query.Where(s =>
-                            s.Id.ToString().Contains(ticketClean) ||
-                            (s.ElectronicInvoice != null && s.ElectronicInvoice.CAE.Contains(ticketClean)));
+                            (s.PointOfSale != null && s.PointOfSale.PosNumber == posNumber && (s.PosTicketNumber == saleId || s.Id == saleId)) ||
+                            (s.ElectronicInvoice != null && s.ElectronicInvoice.PointOfSaleNumber == posNumber && s.ElectronicInvoice.InvoiceNumber == saleId));
                     }
                 }
+                else if (int.TryParse(ticketClean, out int exactId))
+                {
+                    query = query.Where(s =>
+                        s.PosTicketNumber == exactId ||
+                        s.Id.ToString().Contains(exactId.ToString()) ||
+                        (s.ElectronicInvoice != null && s.ElectronicInvoice.InvoiceNumber == exactId));
+                }
+                else
+                {
+                    query = query.Where(s =>
+                        s.Id.ToString().Contains(ticketClean) ||
+                        (s.ElectronicInvoice != null && s.ElectronicInvoice.CAE.Contains(ticketClean)));
+                }
+            }
 
-            var sales = await query.OrderByDescending(s => s.Date).ToListAsync();
+            if (statusFilter == "arca")
+            {
+                query = query.Where(s => s.ElectronicInvoice != null && (s.ElectronicInvoice.Status == "Approved" || s.ElectronicInvoice.Status == "Aprobado"));
+            }
+            else if (statusFilter == "pending_arca")
+            {
+                query = query.Where(s => s.RequestElectronicInvoice && !s.IsCancelled && (s.ElectronicInvoice == null || (s.ElectronicInvoice.Status != "Approved" && s.ElectronicInvoice.Status != "Aprobado")));
+            }
+            else if (statusFilter == "cancelled")
+            {
+                query = query.Where(s => s.IsCancelled);
+            }
+
+            int totalItems = await query.CountAsync();
+            decimal filteredNetTotal = await query.Where(s => !s.IsCancelled).SumAsync(s => (decimal?)s.TotalAmount) ?? 0m;
+            int filteredArcaCount = await query.CountAsync(s => s.ElectronicInvoice != null && (s.ElectronicInvoice.Status == "Approved" || s.ElectronicInvoice.Status == "Aprobado"));
+            int filteredCancelledCount = await query.CountAsync(s => s.IsCancelled);
+
+            var sales = await query
+                .OrderByDescending(s => s.Date)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
 
             ViewBag.StartDate = startDate?.ToString("yyyy-MM-dd");
             ViewBag.EndDate = endDate?.ToString("yyyy-MM-dd");
             ViewBag.CustomerName = customerName;
             ViewBag.TicketNumber = ticketNumber;
+            ViewBag.StatusFilter = statusFilter;
+            ViewBag.FilteredNetTotal = filteredNetTotal;
+            ViewBag.FilteredArcaCount = filteredArcaCount;
+            ViewBag.FilteredCancelledCount = filteredCancelledCount;
+            ViewBag.Pagination = new PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
 
             return View(sales);
         }

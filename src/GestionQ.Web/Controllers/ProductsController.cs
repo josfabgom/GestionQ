@@ -52,12 +52,16 @@ namespace GestionQ.Web.Controllers
             return Json(new { code = code });
         }
 
-        public async Task<IActionResult> Index(string q)
+        public async Task<IActionResult> Index(string? q, int? categoryId, string? stockFilter, int page = 1, int pageSize = 50)
         {
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+
             var currentBranch = await _branchContext.GetCurrentBranchAsync();
             var accessibleBranches = await _branchContext.GetAccessibleBranchesAsync();
 
             var query = _context.Products
+                .AsNoTracking()
                 .Include(p => p.SubCategory)
                     .ThenInclude(s => s!.Category)
                 .Include(p => p.BranchProducts)
@@ -65,19 +69,56 @@ namespace GestionQ.Web.Controllers
                 .Where(p => !p.IsDepartment)
                 .AsQueryable();
 
-            if (!string.IsNullOrEmpty(q))
+            if (!string.IsNullOrWhiteSpace(q))
             {
-                q = q.ToLower();
-                query = query.Where(p => p.Name.ToLower().Contains(q) || 
-                                       p.InternalCode.ToString().Contains(q) || 
-                                       (p.Barcode != null && p.Barcode.Contains(q)));
+                var term = q.Trim();
+                bool isNum = int.TryParse(term, out int codeNum);
+                query = query.Where(p => p.Name.Contains(term) ||
+                                       (isNum && p.InternalCode == codeNum) ||
+                                       p.InternalCode.ToString().Contains(term) ||
+                                       (p.Barcode != null && p.Barcode.Contains(term)));
             }
 
+            if (categoryId.HasValue)
+            {
+                query = query.Where(p => p.SubCategory != null && p.SubCategory.CategoryId == categoryId.Value);
+            }
+
+            if (stockFilter == "low")
+            {
+                if (currentBranch != null)
+                    query = query.Where(p => p.IsActive && p.BranchProducts.Any(bp => bp.BranchId == currentBranch.Id && bp.Stock <= bp.MinimumStock));
+                else
+                    query = query.Where(p => p.IsActive && p.Stock <= p.MinimumStock);
+            }
+            else if (stockFilter == "out")
+            {
+                if (currentBranch != null)
+                    query = query.Where(p => p.IsActive && p.BranchProducts.Any(bp => bp.BranchId == currentBranch.Id && bp.Stock <= 0));
+                else
+                    query = query.Where(p => p.IsActive && p.Stock <= 0);
+            }
+            else if (stockFilter == "inactive")
+            {
+                query = query.Where(p => !p.IsActive);
+            }
+
+            int totalItems = await query.CountAsync();
+            var items = await query
+                .OrderByDescending(p => p.CreationDate)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
             ViewBag.SearchQuery = q;
+            ViewBag.CategoryId = categoryId;
+            ViewBag.StockFilter = stockFilter;
+            ViewBag.Categories = await _context.Categories.AsNoTracking().OrderBy(c => c.Name).ToListAsync();
             ViewBag.CurrentBranch = currentBranch;
             ViewBag.CurrentBranchId = currentBranch?.Id;
             ViewBag.AccessibleBranches = accessibleBranches;
-            return View(await query.OrderByDescending(p => p.CreationDate).ToListAsync());
+            ViewBag.Pagination = new PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
+            return View(items);
         }
 
         [HttpGet]

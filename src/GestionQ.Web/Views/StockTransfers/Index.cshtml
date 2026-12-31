@@ -1,4 +1,4 @@
-@model IEnumerable<GestionQ.Domain.Entities.StockTransfer>
+﻿@model IEnumerable<GestionQ.Domain.Entities.StockTransfer>
 @using GestionQ.Domain.Entities
 @{
     ViewData["Title"] = "Transferencias entre Sucursales";
@@ -24,7 +24,7 @@
 </div>
 
 <div class="glass-panel">
-    <table class="table">
+    <div class="gq-table-wrap"><table class="table">
         <thead>
             <tr>
                 <th>Remito</th>
@@ -85,5 +85,5 @@
                 </tr>
             }
         </tbody>
-    </table>
+    </table></div>
 </div>

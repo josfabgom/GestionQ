@@ -1,101 +1,97 @@
 @model IEnumerable<GestionQ.Domain.Entities.Product>
-
+@using GestionQ.Web.Models
 @{
     ViewData["Title"] = "Stock de Productos";
     var currentBranch = ViewBag.CurrentBranch as GestionQ.Domain.Entities.Branch;
     int? currentBranchId = ViewBag.CurrentBranchId as int?;
+    var pagination = ViewBag.Pagination as PaginationViewModel;
+    var categories = ViewBag.Categories as List<GestionQ.Domain.Entities.Category> ?? new();
+    string stockFilter = ViewBag.StockFilter as string ?? "";
+    int? selectedCatId = ViewBag.CategoryId as int?;
+    string searchQuery = ViewBag.SearchQuery as string ?? "";
 }
 
-<div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem; gap: 1rem; flex-wrap: wrap;">
+<div class="top-bar">
     <div>
-        <h1 class="page-title" style="margin-bottom: 0;">Stock de Productos</h1>
+        <h1 class="page-title" style="margin-bottom: 0.25rem;">Stock de Productos</h1>
         @if (currentBranch != null)
         {
             var bColor = string.IsNullOrWhiteSpace(currentBranch.BadgeColor) ? "#3b82f6" : currentBranch.BadgeColor;
-            <div style="margin-top: 0.25rem; font-size: 0.85rem; color: var(--text-muted);">
-                Viendo inventario y precios de:
-                <span style="padding: 0.15rem 0.55rem; border-radius: 6px; font-weight: 700; background: @(bColor)22; color: @bColor;">@currentBranch.Code - @currentBranch.Name</span>
-            </div>
+            <span class="gq-badge" style="background: @(bColor)22; color: @bColor; border: 1px solid @(bColor)44;">
+                <i class="fa-solid fa-store"></i> @currentBranch.Code - @currentBranch.Name
+            </span>
         }
         else
         {
-            <div style="margin-top: 0.25rem; font-size: 0.85rem; color: #38bdf8;">
-                Vista Global Consolidada (todas las sucursales)
-            </div>
+            <span class="gq-badge gq-badge-info">Vista Global Consolidada</span>
         }
     </div>
-    
-    <div style="display: flex; gap: 1rem; flex-grow: 1; justify-content: flex-end; align-items: center;">
-        <form asp-action="Index" method="get" id="searchForm" style="display: flex; gap: 0.5rem; max-width: 400px; width: 100%;">
-            <input type="text" id="searchInput" name="q" value="@ViewBag.SearchQuery" class="form-control" placeholder="Buscar por nombre, código o barra..." style="background: rgba(255,255,255,0.05);" oninput="debouncedSearch()" autofocus />
-            <button type="submit" class="btn-secondary">Buscar</button>
-            @if (!string.IsNullOrEmpty(ViewBag.SearchQuery as string))
-            {
-                <a asp-action="Index" class="btn-secondary" style="color: #ef4444; text-decoration: none; padding-top: 0.5rem;">&times;</a>
-            }
-        </form>
-        <a asp-action="PurchaseSuggestions" class="btn-secondary" style="border-color: var(--accent); color: var(--accent);">📊 Sugerencias de Pedido</a>
-        <a asp-controller="Purchases" asp-action="Create" class="btn-primary" style="background: var(--accent);">+ Ingresar Compra</a>
-        <a asp-action="Import" class="btn-secondary">📥 Importar Excel</a>
-        <a asp-action="Create" class="btn-primary">+ Nuevo Producto</a>
+    <div class="top-bar-actions">
+        <a asp-action="PurchaseSuggestions" class="btn-secondary"><i class="fa-solid fa-lightbulb"></i> Sugerencias</a>
+        <a asp-controller="Purchases" asp-action="Create" class="btn-secondary"><i class="fa-solid fa-truck-ramp-box"></i> Ingresar Compra</a>
+        <a asp-action="Import" class="btn-secondary"><i class="fa-solid fa-file-excel"></i> Importar</a>
+        <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nuevo Producto</a>
     </div>
 </div>
 
-@if (TempData["Error"] != null)
-{
-    <div class="glass-panel" style="background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.2); color: #ef4444; margin-bottom: 1rem;">
-        @TempData["Error"]
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" id="searchForm" style="display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;">
+        <input type="hidden" name="stockFilter" value="@stockFilter" />
+        <div style="flex: 1; min-width: 220px;">
+            <input type="text" id="searchInput" name="q" value="@searchQuery" class="form-control" placeholder="Buscar por nombre, código interno o barras..." oninput="debouncedSearch()" />
+        </div>
+        <div style="min-width: 190px;">
+            <select name="categoryId" class="form-control" onchange="this.form.submit()">
+                <option value="">Todos los rubros</option>
+                @foreach (var cat in categories)
+                {
+                    <option value="@cat.Id" selected="@(selectedCatId == cat.Id ? "selected" : null)">@cat.Name</option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Buscar</button>
+        @if (!string.IsNullOrEmpty(searchQuery) || selectedCatId.HasValue || !string.IsNullOrEmpty(stockFilter))
+        {
+            <a asp-action="Index" class="btn-secondary" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i> Limpiar</a>
+        }
+    </form>
+
+    <div class="gq-chips" style="margin-top: 0.85rem; padding-top: 0.75rem; border-top: 1px solid var(--border);">
+        <span style="font-size: 0.78rem; color: var(--text-muted); margin-right: 0.25rem;">Filtro rápido:</span>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-categoryId="@selectedCatId" class="gq-chip @(string.IsNullOrEmpty(stockFilter) ? "active" : "")">Todos</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-categoryId="@selectedCatId" asp-route-stockFilter="low" class="gq-chip @(stockFilter == "low" ? "active" : "")"><i class="fa-solid fa-triangle-exclamation" style="color:#f59e0b;"></i> Stock Bajo Mínimo</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-categoryId="@selectedCatId" asp-route-stockFilter="out" class="gq-chip @(stockFilter == "out" ? "active" : "")"><i class="fa-solid fa-ban" style="color:#ef4444;"></i> Sin Stock (0)</a>
+        <a asp-action="Index" asp-route-q="@searchQuery" asp-route-categoryId="@selectedCatId" asp-route-stockFilter="inactive" class="gq-chip @(stockFilter == "inactive" ? "active" : "")">Inactivos</a>
     </div>
-}
+</div>
 
 <div class="glass-panel">
-    <table class="table">
-        <thead>
-            <tr>
-                <th>Cód. Int</th>
-                <th>Cód. Barras</th>
-                <th>Nombre</th>
-                <th>Precio</th>
-                <th>Stock</th>
-                <th style="text-align: right;">Acciones</th>
-            </tr>
-        </thead>
-        <tbody>
-            @foreach (var item in Model)
-            {
-                <tr>
-                    <td style="color: var(--accent); font-weight: 600;">@item.InternalCode.ToString("D5")</td>
-                    <td style="font-family: monospace; font-size: 1.1rem;">@(item.Barcode ?? "-")</td>
-                    <td style="display: flex; align-items: center; gap: 0.75rem;">
-                        <div style="width: 40px; height: 40px; border-radius: 8px; overflow: hidden; background: rgba(255,255,255,0.05); flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
-                            @if (!string.IsNullOrEmpty(item.ImageUrl))
-                            {
-                                <img src="@item.ImageUrl" style="width: 100%; height: 100%; object-fit: contain; padding: 2px;" alt="@item.Name" />
-                            }
-                            else
-                            {
-                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="opacity: 0.3;">
-                                    <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path>
-                                    <polyline points="3.27 6.96 12 12.01 20.73 6.96"></polyline>
-                                    <line x1="12" y1="22.08" x2="12" y2="12"></line>
-                                </svg>
-                            }
-                        </div>
-                        <div style="display: flex; flex-direction: column; justify-content: center;">
-                            <div style="font-weight: 500; font-size: 1.05rem;">@item.Name</div>
-                            <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; min-height: 18px;">
-                                @if (item.SubCategory != null)
-                                {
-                                    <text>@item.SubCategory?.Category?.Name &bull; @item.SubCategory?.Name</text>
-                                }
-                            </div>
-                            @if (!item.IsActive)
-                            {
-                                <div><span style="font-size: 0.7rem; background: #ef4444; color: white; padding: 0.1rem 0.4rem; border-radius: 4px; margin-top: 2px; display: inline-block;">Inactivo</span></div>
-                            }
-                        </div>
-                    </td>
-                    @{
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-box-open"></i>
+            <div style="font-weight: 600; color: var(--text-main); margin-bottom: 0.35rem;">No se encontraron productos</div>
+            <div style="font-size: 0.85rem; margin-bottom: 1rem;">Probá limpiando los filtros o cargá un nuevo artículo en el catálogo.</div>
+            <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nuevo Producto</a>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Cód. Int</th>
+                        <th>Cód. Barras</th>
+                        <th>Producto</th>
+                        <th style="text-align: right;">Precio</th>
+                        <th>Stock</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var item in Model)
+                    {
                         var activeBp = currentBranchId.HasValue
                             ? item.BranchProducts?.FirstOrDefault(x => x.BranchId == currentBranchId.Value)
                             : null;
@@ -103,74 +99,96 @@
                         decimal displayStock = activeBp != null ? activeBp.Stock : item.Stock;
                         decimal displayMinStock = activeBp != null ? activeBp.MinimumStock : item.MinimumStock;
                         var branchPrices = item.BranchProducts?.Where(x => x.Branch != null && x.Branch.IsActive).Select(x => x.Price).Distinct().ToList() ?? new List<decimal>();
-                    }
-                    <td style="font-weight: 700; font-size: 1.05rem; color: #10b981;">
-                        @if (!currentBranchId.HasValue && branchPrices.Count > 1)
-                        {
-                            <span>$@branchPrices.Min().ToString("N2") - $@branchPrices.Max().ToString("N2")</span>
-                            <div style="font-size: 0.72rem; color: var(--text-muted); font-weight: 400;">Según sucursal</div>
-                        }
-                        else
-                        {
-                            <span>$@displayPrice.ToString("N2")</span>
-                        }
-                    </td>
-                    <td style="font-weight: 600;">
-                        <div style="display: flex; flex-direction: column; align-items: flex-start;">
-                            <span style="font-size: 1.05rem; color: @(displayStock <= displayMinStock ? "#ef4444" : "#e2e8f0")">@displayStock.ToString("0.##") un.</span>
-                            @if (!currentBranchId.HasValue && item.BranchProducts != null && item.BranchProducts.Count > 1)
-                            {
-                                <div style="display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 3px;">
-                                    @foreach (var bpItem in item.BranchProducts.Where(x => x.Branch != null && x.Branch.IsActive).OrderByDescending(x => x.Branch!.IsMainBranch).ThenBy(x => x.Branch!.Name))
+                        bool isLowStock = displayStock <= displayMinStock;
+
+                        <tr>
+                            <td style="color: var(--accent); font-weight: 600; white-space: nowrap;">@item.InternalCode.ToString("D5")</td>
+                            <td style="font-family: ui-monospace, monospace; font-size: 0.85rem; color: var(--text-secondary);">@(item.Barcode ?? "-")</td>
+                            <td>
+                                <div style="display: flex; align-items: center; gap: 0.7rem;">
+                                    <div style="width: 38px; height: 38px; border-radius: 8px; overflow: hidden; background: var(--bg-panel-elevated); border: 1px solid var(--border); flex-shrink: 0; display: flex; align-items: center; justify-content: center;">
+                                        @if (!string.IsNullOrEmpty(item.ImageUrl))
+                                        {
+                                            <img src="@item.ImageUrl" loading="lazy" decoding="async" style="width: 100%; height: 100%; object-fit: contain; padding: 2px;" alt="@item.Name" />
+                                        }
+                                        else
+                                        {
+                                            <i class="fa-solid fa-cube" style="color: var(--text-muted); opacity: 0.4;"></i>
+                                        }
+                                    </div>
+                                    <div>
+                                        <div style="font-weight: 600; color: var(--text-main);">@item.Name</div>
+                                        <div style="font-size: 0.76rem; color: var(--text-muted);">
+                                            @if (item.SubCategory != null)
+                                            {
+                                                <text>@item.SubCategory?.Category?.Name &bull; @item.SubCategory?.Name</text>
+                                            }
+                                            @if (!item.IsActive)
+                                            {
+                                                <span class="gq-badge gq-badge-danger" style="margin-left: 4px;">Inactivo</span>
+                                            }
+                                        </div>
+                                    </div>
+                                </div>
+                            </td>
+                            <td style="text-align: right; font-weight: 700; color: #10b981; white-space: nowrap;">
+                                @if (!currentBranchId.HasValue && branchPrices.Count > 1)
+                                {
+                                    <span>$@branchPrices.Min().ToString("N2") – $@branchPrices.Max().ToString("N2")</span>
+                                    <div style="font-size: 0.7rem; color: var(--text-muted); font-weight: 400;">Según sucursal</div>
+                                }
+                                else
+                                {
+                                    <span>$@displayPrice.ToString("N2")</span>
+                                }
+                            </td>
+                            <td>
+                                <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 3px;">
+                                    <span class="gq-badge @(displayStock <= 0 ? "gq-badge-danger" : (isLowStock ? "gq-badge-warning" : "gq-badge-success"))">
+                                        @displayStock.ToString("0.##") un.
+                                    </span>
+                                    @if (!currentBranchId.HasValue && item.BranchProducts != null && item.BranchProducts.Count > 1)
                                     {
-                                        var c = string.IsNullOrWhiteSpace(bpItem.Branch!.BadgeColor) ? "#3b82f6" : bpItem.Branch.BadgeColor;
-                                        <span style="font-size: 0.68rem; padding: 0.08rem 0.38rem; border-radius: 4px; background: @(c)22; color: @c; border: 1px solid @(c)44;">
-                                            @bpItem.Branch.Code: @bpItem.Stock.ToString("0.##")
-                                        </span>
+                                        <div style="display: flex; flex-wrap: wrap; gap: 0.25rem;">
+                                            @foreach (var bpItem in item.BranchProducts.Where(x => x.Branch != null && x.Branch.IsActive).OrderByDescending(x => x.Branch!.IsMainBranch).ThenBy(x => x.Branch!.Name))
+                                            {
+                                                var c = string.IsNullOrWhiteSpace(bpItem.Branch!.BadgeColor) ? "#3b82f6" : bpItem.Branch.BadgeColor;
+                                                <span style="font-size: 0.68rem; padding: 0.08rem 0.38rem; border-radius: 4px; background: @(c)22; color: @c; border: 1px solid @(c)44;">
+                                                    @bpItem.Branch.Code: @bpItem.Stock.ToString("0.##")
+                                                </span>
+                                            }
+                                        </div>
+                                    }
+                                    @if (isLowStock)
+                                    {
+                                        <span style="font-size: 0.7rem; color: #ef4444;">Mín: @displayMinStock.ToString("0.##")</span>
                                     }
                                 </div>
-                            }
-                            @if (displayStock <= displayMinStock)
-                            {
-                                <span style="font-size: 0.7rem; color: #ef4444; font-weight: 500; background: rgba(239, 68, 68, 0.1); padding: 0.1rem 0.4rem; border-radius: 4px; text-align: center; margin-top: 2px;">Stock Crítico (Mín: @displayMinStock)</span>
-                            }
-                        </div>
-                    </td>
-                    <td style="text-align: right;">
-                        <div style="display: flex; gap: 0.5rem; justify-content: flex-end;">
-                            <a asp-action="Movements" asp-route-id="@item.Id" class="btn-secondary" style="padding: 0.4rem 0.7rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem;" title="Ficha de Movimientos">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line><polyline points="10 9 9 9 8 9"></polyline></svg>
-                                Ficha
-                            </a>
-                            <a asp-action="Duplicate" asp-route-id="@item.Id" class="btn-secondary" style="padding: 0.4rem 0.7rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: #10b981; border-color: rgba(16, 185, 129, 0.2);" title="Duplicar Producto">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
-                                Duplicar
-                            </a>
-                            <a asp-action="Edit" asp-route-id="@item.Id" class="btn-primary" style="padding: 0.4rem 0.7rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; background: var(--accent);" title="Editar Producto">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"></path><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"></path></svg>
-                                Editar
-                            </a>
-                            <form asp-action="Delete" asp-route-id="@item.Id" method="post" class="delete-product-form" data-name="@item.Name" style="margin: 0;">
-                                <button type="submit" class="btn-secondary" style="padding: 0.4rem 0.7rem; display: flex; align-items: center; gap: 0.4rem; font-size: 0.85rem; color: #ef4444; border-color: rgba(239, 68, 68, 0.2);" title="Eliminar Producto">
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>
-                                    Eliminar
-                                </button>
-                            </form>
-                        </div>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
+                            </td>
+                            <td style="text-align: right; white-space: nowrap;">
+                                <div style="display: inline-flex; gap: 0.35rem;">
+                                    <a asp-action="Movements" asp-route-id="@item.Id" class="btn-secondary btn-sm" title="Ficha de Movimientos"><i class="fa-solid fa-list"></i> Ficha</a>
+                                    <a asp-action="Duplicate" asp-route-id="@item.Id" class="btn-secondary btn-sm" title="Duplicar Producto"><i class="fa-regular fa-copy"></i></a>
+                                    <a asp-action="Edit" asp-route-id="@item.Id" class="btn-primary btn-sm" title="Editar Producto"><i class="fa-solid fa-pen"></i> Editar</a>
+                                    <form asp-action="Delete" asp-route-id="@item.Id" method="post" class="delete-product-form" data-name="@item.Name" style="margin: 0;">
+                                        <button type="submit" class="btn-danger btn-sm" title="Eliminar Producto"><i class="fa-solid fa-trash"></i></button>
+                                    </form>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @await Html.PartialAsync("_Pagination", pagination)
+    }
 </div>
 
 @section Scripts {
     <script>
-        // Set focus to the end of the text on load if there's a search query
-        document.addEventListener("DOMContentLoaded", function() {
+        document.addEventListener("DOMContentLoaded", function () {
             var input = document.getElementById("searchInput");
             if (input && input.value.length > 0) {
-                // Focus and move cursor to the end
                 input.focus();
                 var val = input.value;
                 input.value = '';
@@ -183,14 +201,13 @@
             clearTimeout(searchTimeout);
             searchTimeout = setTimeout(function () {
                 document.getElementById('searchForm').submit();
-            }, 600);
+            }, 550);
         }
 
         document.querySelectorAll('.delete-product-form').forEach(form => {
-            form.addEventListener('submit', function(e) {
+            form.addEventListener('submit', function (e) {
                 e.preventDefault();
                 const productName = this.getAttribute('data-name');
-                
                 Swal.fire({
                     title: '¿Eliminar producto?',
                     html: `¿Está seguro que desea eliminar el artículo <b>${productName}</b>?`,
@@ -199,13 +216,9 @@
                     confirmButtonColor: '#ef4444',
                     cancelButtonColor: '#4b5563',
                     confirmButtonText: 'Sí, eliminar',
-                    cancelButtonText: 'Cancelar',
-                    background: '#1e293b',
-                    color: '#f8fafc'
+                    cancelButtonText: 'Cancelar'
                 }).then((result) => {
-                    if (result.isConfirmed) {
-                        this.submit();
-                    }
+                    if (result.isConfirmed) this.submit();
                 });
             });
         });

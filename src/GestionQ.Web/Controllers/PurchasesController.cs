@@ -30,10 +30,14 @@ namespace GestionQ.Web.Controllers
             _stockService = stockService;
         }
 
-        public async Task<IActionResult> Index()
+        public async Task<IActionResult> Index(string? q, string? statusFilter, int page = 1, int pageSize = 50)
         {
+            page = Math.Max(1, page);
+            pageSize = pageSize is 25 or 50 or 100 ? pageSize : 50;
+
             var currentBranchId = await _branchContext.GetCurrentBranchIdAsync();
             var query = _context.Purchases
+                .AsNoTracking()
                 .Include(p => p.Supplier)
                 .Include(p => p.Branch)
                 .AsQueryable();
@@ -43,7 +47,33 @@ namespace GestionQ.Web.Controllers
                 query = query.Where(p => p.BranchId == currentBranchId.Value);
             }
 
-            var purchases = await query.OrderByDescending(p => p.Date).ToListAsync();
+            if (!string.IsNullOrWhiteSpace(q))
+            {
+                var term = q.Trim();
+                query = query.Where(p =>
+                    (p.ReferenceNumber != null && p.ReferenceNumber.Contains(term)) ||
+                    (p.Supplier != null && p.Supplier.Name.Contains(term)));
+            }
+
+            if (statusFilter == "pending")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Pending);
+            }
+            else if (statusFilter == "received")
+            {
+                query = query.Where(p => p.Status == PurchaseStatus.Received);
+            }
+
+            int totalItems = await query.CountAsync();
+            var purchases = await query
+                .OrderByDescending(p => p.Date)
+                .Skip((page - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync();
+
+            ViewBag.SearchQuery = q;
+            ViewBag.StatusFilter = statusFilter;
+            ViewBag.Pagination = new Models.PaginationViewModel { CurrentPage = page, PageSize = pageSize, TotalItems = totalItems };
             return View(purchases);
         }
         [Authorize(Policy = Permissions.Purchases.Create)]
