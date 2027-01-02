@@ -253,8 +253,94 @@ body {
 }
 
 .sidebar-sublinks {
-    padding-left: 1.35rem;
+    margin-left: 0.95rem;
+    padding-left: 0.7rem;
     margin-top: 2px;
+    margin-bottom: 4px;
+    border-left: 1px solid var(--border);
+}
+
+.sidebar-section {
+    margin-top: 0.35rem;
+}
+
+.sidebar-section > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.52rem 0.75rem 0.38rem 0.75rem;
+    font-size: 0.69rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+    cursor: pointer;
+    list-style: none;
+    border-radius: 7px;
+    user-select: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-section > summary::-webkit-details-marker,
+.sidebar-section > summary::marker {
+    display: none;
+}
+
+.sidebar-section > summary:hover {
+    background: var(--bg-hover);
+    color: var(--text-main);
+}
+
+.sidebar-section > summary .gq-section-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.sidebar-section > summary .gq-active-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
+    display: none;
+    flex-shrink: 0;
+}
+
+.sidebar-section.has-active:not([open]) > summary .gq-active-dot {
+    display: inline-block;
+}
+
+.sidebar-section.has-active:not([open]) > summary {
+    color: var(--accent);
+}
+
+.sidebar-section[open] > summary .gq-chevron {
+    transform: rotate(180deg);
+}
+
+.sidebar-section-header-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 0.35rem;
+}
+
+.sidebar-collapse-all-btn {
+    background: transparent;
+    border: none;
+    color: var(--text-muted);
+    cursor: pointer;
+    padding: 0.2rem 0.4rem;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    opacity: 0.75;
+    transition: background-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.sidebar-collapse-all-btn:hover {
+    background: var(--bg-hover);
+    color: var(--accent);
+    opacity: 1;
 }
 
 .sidebar-footer {

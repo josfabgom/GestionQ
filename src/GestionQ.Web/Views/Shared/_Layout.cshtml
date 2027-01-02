@@ -59,6 +59,28 @@
 
     bool isCustomersSection = string.Equals(currentController, "Customers", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "CustomerPayments", StringComparison.OrdinalIgnoreCase);
+
+    bool isArcaSection = string.Equals(currentController, "TaxPosition", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "ElectronicInvoices", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "AfipSettings", StringComparison.OrdinalIgnoreCase);
+
+    bool isOperacionSection = string.Equals(currentController, "Sales", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Quotes", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "CashRegisters", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Promotions", StringComparison.OrdinalIgnoreCase)
+        || isCustomersSection;
+
+    bool isInventarioSection = string.Equals(currentController, "Products", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Prices", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "StockTransfers", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Branches", StringComparison.OrdinalIgnoreCase)
+        || isPurchasesSection
+        || isScaleSection;
+
+    bool isFinanzasSection = string.Equals(currentController, "CentralCash", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "CashFlow", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "Statistics", StringComparison.OrdinalIgnoreCase)
+        || isArcaSection;
 }
 
 <!DOCTYPE html>
@@ -139,7 +161,12 @@
             </div>
 
             <div class="sidebar-scroll">
-                <div class="nav-section-label">Principal</div>
+                <div class="sidebar-section-header-row">
+                    <div class="nav-section-label">Principal</div>
+                    <button type="button" id="toggleAllSidebarBtn" class="sidebar-collapse-all-btn" onclick="toggleAllSidebarSections()" title="Colapsar / Expandir secciones del menú">
+                        <i class="fa-solid fa-angles-up" id="toggleAllSidebarIcon"></i>
+                    </button>
+                </div>
                 <ul class="nav-links">
                     <li>
                         <a asp-controller="Home" asp-action="Index" class="@IsActive("Home")">
@@ -156,237 +183,271 @@
                     }
                 </ul>
 
-                <div class="nav-section-label">Operación</div>
-                <ul class="nav-links">
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Sales.View))
-                    {
-                        <li>
-                            <a asp-controller="Sales" asp-action="Index" class="@IsActive("Sales")">
-                                <i class="fa-solid fa-receipt"></i> Ventas
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="Quotes" asp-action="Index" class="@IsActive("Quotes")">
-                                <i class="fa-solid fa-file-lines"></i> Presupuestos
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
-                    {
-                        <li>
-                            <a asp-controller="CashRegisters" asp-action="Index" class="@IsActive("CashRegisters")">
-                                <i class="fa-solid fa-cash-register"></i> Historial de Cajas
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Customers.View))
-                    {
-                        <li>
-                            <details class="sidebar-dropdown" @(isCustomersSection ? "open" : "")>
-                                <summary>
-                                    <span style="display:flex;align-items:center;gap:0.65rem;">
-                                        <i class="fa-solid fa-users"></i> Clientes y Cobranzas
-                                    </span>
-                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
-                                </summary>
-                                <ul class="nav-links sidebar-sublinks">
-                                    <li>
-                                        <a asp-controller="Customers" asp-action="Index" class="@IsActive("Customers", "Index")">
-                                            <i class="fa-solid fa-address-book"></i> Clientes y Ctas. Ctes.
-                                        </a>
-                                    </li>
-                                    <li>
-                                        <a asp-controller="Customers" asp-action="AccountsReceivable" class="@IsActive("Customers", "AccountsReceivable")">
-                                            <i class="fa-solid fa-calendar-check"></i> Cuentas a Cobrar
-                                        </a>
-                                    </li>
-                                    <li>
-                                        <a asp-controller="CustomerPayments" asp-action="Index" class="@IsActive("CustomerPayments")">
-                                            <i class="fa-solid fa-hand-holding-dollar"></i> Recibos de Cobro
-                                        </a>
-                                    </li>
-                                </ul>
-                            </details>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Promotions.View))
-                    {
-                        <li>
-                            <a asp-controller="Promotions" asp-action="Index" class="@IsActive("Promotions")">
-                                <i class="fa-solid fa-percent"></i> Promociones
-                            </a>
-                        </li>
-                    }
-                </ul>
+                <details class="sidebar-section @(isOperacionSection ? "has-active" : "")" data-section-id="sec-operacion" @(isOperacionSection ? "open" : "")>
+                    <summary>
+                        <span class="gq-section-title">
+                            <span class="gq-active-dot"></span>
+                            Operación
+                        </span>
+                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                    </summary>
+                    <ul class="nav-links">
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Sales.View))
+                        {
+                            <li>
+                                <a asp-controller="Sales" asp-action="Index" class="@IsActive("Sales")">
+                                    <i class="fa-solid fa-receipt"></i> Ventas
+                                </a>
+                            </li>
+                            <li>
+                                <a asp-controller="Quotes" asp-action="Index" class="@IsActive("Quotes")">
+                                    <i class="fa-solid fa-file-lines"></i> Presupuestos
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
+                        {
+                            <li>
+                                <a asp-controller="CashRegisters" asp-action="Index" class="@IsActive("CashRegisters")">
+                                    <i class="fa-solid fa-cash-register"></i> Historial de Cajas
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Customers.View))
+                        {
+                            <li>
+                                <details class="sidebar-dropdown" data-section-id="sub-clientes" @(isCustomersSection ? "open" : "")>
+                                    <summary>
+                                        <span style="display:flex;align-items:center;gap:0.65rem;">
+                                            <i class="fa-solid fa-users"></i> Clientes y Cobranzas
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                    </summary>
+                                    <ul class="nav-links sidebar-sublinks">
+                                        <li>
+                                            <a asp-controller="Customers" asp-action="Index" class="@IsActive("Customers", "Index")">
+                                                <i class="fa-solid fa-address-book"></i> Clientes y Ctas. Ctes.
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="Customers" asp-action="AccountsReceivable" class="@IsActive("Customers", "AccountsReceivable")">
+                                                <i class="fa-solid fa-calendar-check"></i> Cuentas a Cobrar
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="CustomerPayments" asp-action="Index" class="@IsActive("CustomerPayments")">
+                                                <i class="fa-solid fa-hand-holding-dollar"></i> Recibos de Cobro
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </details>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Promotions.View))
+                        {
+                            <li>
+                                <a asp-controller="Promotions" asp-action="Index" class="@IsActive("Promotions")">
+                                    <i class="fa-solid fa-percent"></i> Promociones
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                </details>
 
-                <div class="nav-section-label">Inventario y Sucursales</div>
-                <ul class="nav-links">
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
-                    {
-                        <li>
-                            <a asp-controller="Products" asp-action="Index" class="@IsActive("Products")">
-                                <i class="fa-solid fa-box"></i> Stock (Productos)
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
-                    {
-                        <li>
-                            <a asp-controller="Prices" asp-action="Index" class="@IsActive("Prices")">
-                                <i class="fa-solid fa-tags"></i> Gestión de Precios
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View) || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.SupplierPayments.View))
-                    {
-                        <li>
-                            <details class="sidebar-dropdown" @(isPurchasesSection ? "open" : "")>
-                                <summary>
-                                    <span style="display:flex;align-items:center;gap:0.65rem;">
-                                        <i class="fa-solid fa-truck-ramp-box"></i> Compras y Proveedores
-                                    </span>
-                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
-                                </summary>
-                                <ul class="nav-links sidebar-sublinks">
-                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
-                                    {
-                                        <li>
-                                            <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
-                                                <i class="fa-solid fa-file-invoice"></i> Facturas de Compra
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a asp-controller="PurchaseOrders" asp-action="Index" class="@IsActive("PurchaseOrders")">
-                                                <i class="fa-solid fa-clipboard-list"></i> Órdenes de Compra
-                                            </a>
-                                        </li>
-                                    }
-                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.Purchases.View))
-                                    {
-                                        <li>
-                                            <a asp-controller="Suppliers" asp-action="Index" class="@IsActive("Suppliers", "Index")">
-                                                <i class="fa-solid fa-truck-field"></i> Proveedores y Ctas.
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a asp-controller="Suppliers" asp-action="AccountsPayable" class="@IsActive("Suppliers", "AccountsPayable")">
-                                                <i class="fa-solid fa-calendar-check"></i> Cuentas a Pagar
-                                            </a>
-                                        </li>
-                                    }
-                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.SupplierPayments.View))
-                                    {
-                                        <li>
-                                            <a asp-controller="PaymentReceipts" asp-action="Index" class="@IsActive("PaymentReceipts")">
-                                                <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
-                                            </a>
-                                        </li>
-                                    }
-                                </ul>
-                            </details>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
-                    {
-                        <li>
-                            <a asp-controller="StockTransfers" asp-action="Index" class="@IsActive("StockTransfers")">
-                                <i class="fa-solid fa-right-left"></i> Transferencias
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Branches.View))
-                    {
-                        <li>
-                            <a asp-controller="Branches" asp-action="Index" class="@IsActive("Branches")">
-                                <i class="fa-solid fa-store"></i> Sucursales
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View) || User.HasClaim("Permission", Permissions.Config.View))
-                    {
-                        <li>
-                            <details class="sidebar-dropdown" @(isScaleSection ? "open" : "")>
-                                <summary>
-                                    <span style="display:flex;align-items:center;gap:0.65rem;">
-                                        <i class="fa-solid fa-scale-balanced"></i> Balanzas y Etiquetas
-                                    </span>
-                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
-                                </summary>
-                                <ul class="nav-links sidebar-sublinks">
-                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
-                                    {
-                                        <li>
-                                            <a asp-controller="Labels" asp-action="Index" class="@IsActive("Labels", "Index")">
-                                                <i class="fa-solid fa-barcode"></i> Imprimir Etiquetas
-                                            </a>
-                                        </li>
-                                        <li>
-                                            <a asp-controller="Labels" asp-action="ScaleLabels" class="@IsActive("Labels", "ScaleLabels")">
-                                                <i class="fa-solid fa-tag"></i> Impresión Manual
-                                            </a>
-                                        </li>
-                                    }
-                                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
-                                    {
-                                        <li>
-                                            <a asp-controller="Scale" asp-action="Index" class="@IsActive("Scale")">
-                                                <i class="fa-solid fa-upload"></i> Envío a Red
-                                            </a>
-                                        </li>
-                                    }
-                                </ul>
-                            </details>
-                        </li>
-                    }
-                </ul>
+                <details class="sidebar-section @(isInventarioSection ? "has-active" : "")" data-section-id="sec-inventario" @(isInventarioSection ? "open" : "")>
+                    <summary>
+                        <span class="gq-section-title">
+                            <span class="gq-active-dot"></span>
+                            Inventario y Sucursales
+                        </span>
+                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                    </summary>
+                    <ul class="nav-links">
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
+                        {
+                            <li>
+                                <a asp-controller="Products" asp-action="Index" class="@IsActive("Products")">
+                                    <i class="fa-solid fa-box"></i> Stock (Productos)
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
+                        {
+                            <li>
+                                <a asp-controller="Prices" asp-action="Index" class="@IsActive("Prices")">
+                                    <i class="fa-solid fa-tags"></i> Gestión de Precios
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View) || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.SupplierPayments.View))
+                        {
+                            <li>
+                                <details class="sidebar-dropdown" data-section-id="sub-compras" @(isPurchasesSection ? "open" : "")>
+                                    <summary>
+                                        <span style="display:flex;align-items:center;gap:0.65rem;">
+                                            <i class="fa-solid fa-truck-ramp-box"></i> Compras y Proveedores
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                    </summary>
+                                    <ul class="nav-links sidebar-sublinks">
+                                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Purchases.View))
+                                        {
+                                            <li>
+                                                <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
+                                                    <i class="fa-solid fa-file-invoice"></i> Facturas de Compra
+                                                </a>
+                                            </li>
+                                            <li>
+                                                <a asp-controller="PurchaseOrders" asp-action="Index" class="@IsActive("PurchaseOrders")">
+                                                    <i class="fa-solid fa-clipboard-list"></i> Órdenes de Compra
+                                                </a>
+                                            </li>
+                                        }
+                                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Suppliers.View) || User.HasClaim("Permission", Permissions.Purchases.View))
+                                        {
+                                            <li>
+                                                <a asp-controller="Suppliers" asp-action="Index" class="@IsActive("Suppliers", "Index")">
+                                                    <i class="fa-solid fa-truck-field"></i> Proveedores y Ctas.
+                                                </a>
+                                            </li>
+                                            <li>
+                                                <a asp-controller="Suppliers" asp-action="AccountsPayable" class="@IsActive("Suppliers", "AccountsPayable")">
+                                                    <i class="fa-solid fa-calendar-check"></i> Cuentas a Pagar
+                                                </a>
+                                            </li>
+                                        }
+                                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.SupplierPayments.View))
+                                        {
+                                            <li>
+                                                <a asp-controller="PaymentReceipts" asp-action="Index" class="@IsActive("PaymentReceipts")">
+                                                    <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
+                                                </a>
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Transfers.View))
+                        {
+                            <li>
+                                <a asp-controller="StockTransfers" asp-action="Index" class="@IsActive("StockTransfers")">
+                                    <i class="fa-solid fa-right-left"></i> Transferencias
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Branches.View))
+                        {
+                            <li>
+                                <a asp-controller="Branches" asp-action="Index" class="@IsActive("Branches")">
+                                    <i class="fa-solid fa-store"></i> Sucursales
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View) || User.HasClaim("Permission", Permissions.Config.View))
+                        {
+                            <li>
+                                <details class="sidebar-dropdown" data-section-id="sub-balanzas" @(isScaleSection ? "open" : "")>
+                                    <summary>
+                                        <span style="display:flex;align-items:center;gap:0.65rem;">
+                                            <i class="fa-solid fa-scale-balanced"></i> Balanzas y Etiquetas
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                    </summary>
+                                    <ul class="nav-links sidebar-sublinks">
+                                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Products.View))
+                                        {
+                                            <li>
+                                                <a asp-controller="Labels" asp-action="Index" class="@IsActive("Labels", "Index")">
+                                                    <i class="fa-solid fa-barcode"></i> Imprimir Etiquetas
+                                                </a>
+                                            </li>
+                                            <li>
+                                                <a asp-controller="Labels" asp-action="ScaleLabels" class="@IsActive("Labels", "ScaleLabels")">
+                                                    <i class="fa-solid fa-tag"></i> Impresión Manual
+                                                </a>
+                                            </li>
+                                        }
+                                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
+                                        {
+                                            <li>
+                                                <a asp-controller="Scale" asp-action="Index" class="@IsActive("Scale")">
+                                                    <i class="fa-solid fa-upload"></i> Envío a Red
+                                                </a>
+                                            </li>
+                                        }
+                                    </ul>
+                                </details>
+                            </li>
+                        }
+                    </ul>
+                </details>
 
-                <div class="nav-section-label">Finanzas y ARCA</div>
-                <ul class="nav-links">
-                    @if (User.IsInRole("Admin"))
-                    {
-                        <li>
-                            <a asp-controller="CentralCash" asp-action="Index" class="@IsActive("CentralCash")">
-                                <i class="fa-solid fa-vault"></i> Caja Central
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="PaymentReceipts" asp-action="Index" class="@IsActive("PaymentReceipts")">
-                                <i class="fa-solid fa-file-invoice-dollar"></i> Órdenes de Pago
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.ElectronicInvoices.View))
-                    {
-                        <li>
-                            <a asp-controller="TaxPosition" asp-action="Index" class="@IsActive("TaxPosition")">
-                                <i class="fa-solid fa-landmark"></i> Posición IVA y Libros
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="ElectronicInvoices" asp-action="Spool" class="@IsActive("ElectronicInvoices", "Spool")">
-                                <i class="fa-solid fa-print"></i> Spool Fiscal ARCA
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="ElectronicInvoices" asp-action="Audit" class="@IsActive("ElectronicInvoices", "Audit")">
-                                <i class="fa-solid fa-shield-halved"></i> Auditoría ARCA
-                            </a>
-                        </li>
-                    }
-                    @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
-                    {
-                        <li>
-                            <a asp-controller="CashFlow" asp-action="Index" class="@IsActive("CashFlow")">
-                                <i class="fa-solid fa-water"></i> Flujo de Caja
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="Statistics" asp-action="Index" class="@IsActive("Statistics")">
-                                <i class="fa-solid fa-chart-pie"></i> Estadísticas
-                            </a>
-                        </li>
-                    }
-                </ul>
+                <details class="sidebar-section @(isFinanzasSection ? "has-active" : "")" data-section-id="sec-finanzas" @(isFinanzasSection ? "open" : "")>
+                    <summary>
+                        <span class="gq-section-title">
+                            <span class="gq-active-dot"></span>
+                            Finanzas y ARCA
+                        </span>
+                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                    </summary>
+                    <ul class="nav-links">
+                        @if (User.IsInRole("Admin"))
+                        {
+                            <li>
+                                <a asp-controller="CentralCash" asp-action="Index" class="@IsActive("CentralCash")">
+                                    <i class="fa-solid fa-vault"></i> Caja Central
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
+                        {
+                            <li>
+                                <a asp-controller="CashFlow" asp-action="Index" class="@IsActive("CashFlow")">
+                                    <i class="fa-solid fa-water"></i> Flujo de Caja
+                                </a>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.ElectronicInvoices.View))
+                        {
+                            <li>
+                                <details class="sidebar-dropdown" data-section-id="sub-arca" @(isArcaSection ? "open" : "")>
+                                    <summary>
+                                        <span style="display:flex;align-items:center;gap:0.65rem;">
+                                            <i class="fa-solid fa-landmark"></i> ARCA / Fiscal
+                                        </span>
+                                        <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                    </summary>
+                                    <ul class="nav-links sidebar-sublinks">
+                                        <li>
+                                            <a asp-controller="TaxPosition" asp-action="Index" class="@IsActive("TaxPosition")">
+                                                <i class="fa-solid fa-scale-balanced"></i> Posición IVA y Libros
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="ElectronicInvoices" asp-action="Spool" class="@IsActive("ElectronicInvoices", "Spool")">
+                                                <i class="fa-solid fa-print"></i> Spool Fiscal ARCA
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="ElectronicInvoices" asp-action="Audit" class="@IsActive("ElectronicInvoices", "Audit")">
+                                                <i class="fa-solid fa-shield-halved"></i> Auditoría ARCA
+                                            </a>
+                                        </li>
+                                    </ul>
+                                </details>
+                            </li>
+                        }
+                        @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
+                        {
+                            <li>
+                                <a asp-controller="Statistics" asp-action="Index" class="@IsActive("Statistics")">
+                                    <i class="fa-solid fa-chart-pie"></i> Estadísticas
+                                </a>
+                            </li>
+                        }
+                    </ul>
+                </details>
 
                 @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
                 {
@@ -614,6 +675,60 @@
             });
         }
         updateAccentDots();
+
+        // Sidebar colapsable con persistencia en localStorage y auto-apertura de la sección activa
+        (function initCollapsibleSidebar() {
+            const STORAGE_KEY = 'gqSidebarSections_v1';
+            const sections = Array.from(document.querySelectorAll('#mainSidebar details[data-section-id]'));
+            if (!sections.length) return;
+
+            let saved = {};
+            try {
+                saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}') || {};
+            } catch { saved = {}; }
+
+            sections.forEach(el => {
+                const id = el.getAttribute('data-section-id');
+                const hasActive = !!el.querySelector('a.active');
+                if (hasActive) {
+                    el.open = true;
+                } else if (Object.prototype.hasOwnProperty.call(saved, id)) {
+                    el.open = !!saved[id];
+                }
+            });
+
+            function persistSidebarState() {
+                const state = {};
+                sections.forEach(el => {
+                    state[el.getAttribute('data-section-id')] = el.open;
+                });
+                try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { }
+                updateToggleAllIcon();
+            }
+
+            function updateToggleAllIcon() {
+                const icon = document.getElementById('toggleAllSidebarIcon');
+                const btn = document.getElementById('toggleAllSidebarBtn');
+                if (!icon || !btn) return;
+                const topSections = sections.filter(el => el.classList.contains('sidebar-section'));
+                const anyOpen = topSections.some(el => el.open);
+                icon.className = anyOpen ? 'fa-solid fa-angles-up' : 'fa-solid fa-angles-down';
+                btn.title = anyOpen ? 'Colapsar todas las secciones' : 'Expandir todas las secciones';
+            }
+
+            sections.forEach(el => {
+                el.addEventListener('toggle', persistSidebarState);
+            });
+
+            window.toggleAllSidebarSections = function () {
+                const topSections = sections.filter(el => el.classList.contains('sidebar-section'));
+                const anyOpen = topSections.some(el => el.open);
+                sections.forEach(el => { el.open = !anyOpen; });
+                persistSidebarState();
+            };
+
+            updateToggleAllIcon();
+        })();
 
         // Command Palette (Ctrl+K)
         const gqNavItems = [
