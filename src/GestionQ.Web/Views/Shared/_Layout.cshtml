@@ -390,26 +390,14 @@
 
                 @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Config.View))
                 {
+                    var isConfigSection = string.Equals(currentController, "Configuration", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(currentController, "Backups", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(currentController, "AuditLogs", StringComparison.OrdinalIgnoreCase);
                     <div class="nav-section-label">Sistema</div>
                     <ul class="nav-links">
                         <li>
-                            <a asp-controller="Configuration" asp-action="Index" class="@IsActive("Configuration", "Index")">
+                            <a asp-controller="Configuration" asp-action="Index" class="@(isConfigSection ? "active" : "")">
                                 <i class="fa-solid fa-gears"></i> Ajustes Generales
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="Backups" asp-action="Index" class="@IsActive("Backups")">
-                                <i class="fa-solid fa-database"></i> Backups SQL
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="AuditLogs" asp-action="Index" class="@IsActive("AuditLogs")">
-                                <i class="fa-solid fa-clipboard-check"></i> Bitácora Auditoría
-                            </a>
-                        </li>
-                        <li>
-                            <a asp-controller="Configuration" asp-action="Updates" class="@IsActive("Configuration", "Updates")">
-                                <i class="fa-solid fa-cloud-arrow-down"></i> Actualizaciones
                             </a>
                         </li>
                     </ul>
