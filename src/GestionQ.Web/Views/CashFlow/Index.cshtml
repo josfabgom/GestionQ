@@ -1,0 +1,205 @@
+@model GestionQ.Web.Services.CashFlowProjectionViewModel
+@using System.Text.Json
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = "Flujo de Caja Proyectado";
+    var currentBranch = ViewBag.CurrentBranch as Branch;
+    string chartJson = JsonSerializer.Serialize(Model.Days.Select(d => new
+    {
+        label = d.Label,
+        balance = d.ProjectedBalance,
+        inflow = d.ExpectedInflows,
+        outflow = d.TotalOutflows
+    }));
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Flujo de Caja Proyectado (Cash Flow)</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Proyección a @Model.HorizonDays días cruzando Caja Central + cobranzas estimadas vs facturas por vencer y cheques a debitarse.
+            @if (currentBranch != null) { <strong> · Sucursal: @currentBranch.Name</strong> }
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <div class="gq-chips" style="margin:0;">
+            <a asp-action="Index" asp-route-days="7" class="gq-chip @(Model.HorizonDays == 7 ? "active" : "")">7 días</a>
+            <a asp-action="Index" asp-route-days="15" class="gq-chip @(Model.HorizonDays == 15 ? "active" : "")">15 días</a>
+            <a asp-action="Index" asp-route-days="30" class="gq-chip @(Model.HorizonDays == 30 ? "active" : "")">30 días</a>
+        </div>
+        <a asp-controller="Suppliers" asp-action="AccountsPayable" class="btn-secondary">Cuentas a Pagar</a>
+        <a asp-controller="Customers" asp-action="AccountsReceivable" class="btn-secondary">Cuentas a Cobrar</a>
+    </div>
+</div>
+
+@if (Model.NegativeDaysCount > 0)
+{
+    <div class="gq-alert-banner gq-alert-danger">
+        <div>
+            <i class="fa-solid fa-triangle-exclamation"></i>
+            <strong>Alerta de Liquidez:</strong> El saldo proyectado cae por debajo de $0 en <strong>@Model.NegativeDaysCount día(s)</strong>
+            (piso mínimo estimado: <strong>$@Model.LowestProjectedBalance.ToString("N2")</strong>).
+        </div>
+    </div>
+}
+
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Caja Central Actual</span>
+            <span class="gq-kpi-icon" style="background: rgba(245,158,11,0.14); color:#f59e0b;"><i class="fa-solid fa-vault"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:#f59e0b;">$@Model.OpeningCashBalance.ToString("N2")</div>
+        <div class="gq-kpi-sub">Saldo inicial de hoy</div>
+    </div>
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Ingresos Esperados (@Model.HorizonDays d)</span>
+            <span class="gq-kpi-icon" style="background: rgba(16,185,129,0.14); color:#10b981;"><i class="fa-solid fa-arrow-trend-up"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:#10b981;">+$@Model.TotalExpectedInflows.ToString("N2")</div>
+        <div class="gq-kpi-sub">Vencido por cobrar: $@Model.OverdueReceivablesTotal.ToString("N2")</div>
+    </div>
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Egresos Programados (@Model.HorizonDays d)</span>
+            <span class="gq-kpi-icon" style="background: rgba(239,68,68,0.14); color:#ef4444;"><i class="fa-solid fa-arrow-trend-down"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:#ef4444;">-$@Model.TotalScheduledOutflows.ToString("N2")</div>
+        <div class="gq-kpi-sub">Vencido impago: $@((Model.OverduePayablesTotal + Model.OverdueChecksTotal).ToString("N2"))</div>
+    </div>
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Saldo Proyectado Final</span>
+            <span class="gq-kpi-icon" style="background: rgba(99,102,241,0.14); color:var(--accent);"><i class="fa-solid fa-chart-line"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:@(Model.EndingProjectedBalance >= 0 ? "#10b981" : "#ef4444");">$@Model.EndingProjectedBalance.ToString("N2")</div>
+        <div class="gq-kpi-sub">Piso mínimo del período: $@Model.LowestProjectedBalance.ToString("N2")</div>
+    </div>
+</div>
+
+<!-- Curva de Proyección SVG -->
+<div class="glass-panel">
+    <h3 style="font-size:0.95rem; color:var(--accent); margin-bottom:0.85rem;">Curva de Liquidez Proyectada (@Model.HorizonDays días)</h3>
+    <div style="width:100%; height:220px; position:relative;">
+        <svg id="cfChartSvg" width="100%" height="100%" preserveAspectRatio="none"></svg>
+    </div>
+</div>
+
+<!-- Agenda Día por Día -->
+<div class="glass-panel">
+    <h3 style="font-size:0.95rem; color:var(--accent); margin-bottom:0.85rem;">Cronograma de Vencimientos y Flujos</h3>
+    <div class="gq-table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Detalle de Compromisos / Cobranzas</th>
+                    <th style="text-align:right;">Ingresos</th>
+                    <th style="text-align:right;">Facturas Prov.</th>
+                    <th style="text-align:right;">Cheques</th>
+                    <th style="text-align:right;">Saldo Proyectado</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var d in Model.Days.Where(x => x.Events.Any() || x.Date == DateTime.Today))
+                {
+                    <tr>
+                        <td style="white-space:nowrap; font-weight:700;">@d.Date.ToString("ddd dd/MM")</td>
+                        <td>
+                            @if (!d.Events.Any())
+                            {
+                                <span style="color:var(--text-muted); font-size:0.82rem;">Sin vencimientos programados</span>
+                            }
+                            else
+                            {
+                                <div style="display:flex; flex-direction:column; gap:0.25rem;">
+                                    @foreach (var ev in d.Events)
+                                    {
+                                        string color = ev.Kind == "Inflow" ? "#10b981" : (ev.Kind == "Check" ? "#0ea5e9" : "#ef4444");
+                                        <a href="@ev.Url" style="font-size:0.82rem; text-decoration:none; color:var(--text-main);">
+                                            <span style="color:@color; font-weight:700;">●</span>
+                                            <strong>@ev.Counterparty</strong> — @ev.Label (<strong style="color:@color;">$@ev.Amount.ToString("N2")</strong>)
+                                        </a>
+                                    }
+                                </div>
+                            }
+                        </td>
+                        <td style="text-align:right; color:#10b981;">@(d.ExpectedInflows > 0 ? $"+${d.ExpectedInflows:N2}" : "-")</td>
+                        <td style="text-align:right; color:#ef4444;">@(d.PurchaseOutflows > 0 ? $"-${d.PurchaseOutflows:N2}" : "-")</td>
+                        <td style="text-align:right; color:#0ea5e9;">@(d.CheckOutflows > 0 ? $"-${d.CheckOutflows:N2}" : "-")</td>
+                        <td style="text-align:right; font-weight:800; color:@(d.ProjectedBalance >= 0 ? "#10b981" : "#ef4444");">$@d.ProjectedBalance.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</div>
+
+@if (Model.OverdueItems.Any())
+{
+    <div class="glass-panel">
+        <h3 style="font-size:0.95rem; color:#ef4444; margin-bottom:0.85rem;"><i class="fa-solid fa-fire"></i> Pendientes Vencidos Anteriores a Hoy (@Model.OverdueItems.Count)</h3>
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Vencimiento</th>
+                        <th>Tipo</th>
+                        <th>Contraparte</th>
+                        <th>Comprobante</th>
+                        <th style="text-align:right;">Importe</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var ev in Model.OverdueItems.Take(30))
+                    {
+                        <tr>
+                            <td style="color:#ef4444; font-weight:600;">@ev.Date.ToString("dd/MM/yyyy")</td>
+                            <td>
+                                <span class="gq-badge @(ev.Kind == "Inflow" ? "gq-badge-success" : "gq-badge-danger")">
+                                    @(ev.Kind == "Inflow" ? "Por Cobrar" : ev.Kind == "Check" ? "Cheque" : "Por Pagar")
+                                </span>
+                            </td>
+                            <td><strong>@ev.Counterparty</strong></td>
+                            <td><a href="@ev.Url" style="color:var(--accent); text-decoration:none;">@ev.Label</a></td>
+                            <td style="text-align:right; font-weight:700;">$@ev.Amount.ToString("N2")</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </div>
+}
+
+@section Scripts {
+    <script>
+        (function renderCashFlowChart() {
+            const pts = @Html.Raw(chartJson);
+            const svg = document.getElementById('cfChartSvg');
+            if (!svg || !pts.length) return;
+            const w = 900, h = 210, padX = 24, padY = 20;
+            svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+            const vals = pts.map(p => p.balance);
+            const minV = Math.min(0, ...vals);
+            const maxV = Math.max(100, ...vals);
+            const span = (maxV - minV) || 1;
+            const coords = pts.map((p, i) => {
+                const x = padX + (i / Math.max(1, pts.length - 1)) * (w - padX * 2);
+                const y = h - padY - ((p.balance - minV) / span) * (h - padY * 2);
+                return { x, y, p };
+            });
+            const zeroY = h - padY - ((0 - minV) / span) * (h - padY * 2);
+            const pathD = coords.map((c, i) => `${i === 0 ? 'M' : 'L'} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(' ');
+            const areaD = `${pathD} L ${coords[coords.length - 1].x.toFixed(1)} ${zeroY.toFixed(1)} L ${coords[0].x.toFixed(1)} ${zeroY.toFixed(1)} Z`;
+            let html = `<line x1="${padX}" y1="${zeroY.toFixed(1)}" x2="${w - padX}" y2="${zeroY.toFixed(1)}" stroke="rgba(148,163,184,0.35)" stroke-dasharray="4 4" />`;
+            html += `<path d="${areaD}" fill="rgba(14,165,233,0.14)" />`;
+            html += `<path d="${pathD}" fill="none" stroke="#0ea5e9" stroke-width="2.5" />`;
+            coords.forEach(c => {
+                const col = c.p.balance < 0 ? '#ef4444' : '#10b981';
+                html += `<circle cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3.5" fill="${col}"><title>${c.p.label}: $${Number(c.p.balance).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</title></circle>`;
+            });
+            svg.innerHTML = html;
+        })();
+    </script>
+}

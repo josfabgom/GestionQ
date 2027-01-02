@@ -1,0 +1,99 @@
+@model IEnumerable<GestionQ.Domain.Entities.PurchaseOrder>
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = "Órdenes de Compra (Pedidos a Proveedores)";
+    string statusFilter = ViewBag.StatusFilter as string ?? "";
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Órdenes de Compra</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Pedidos previos a proveedores generados manualmente o desde Stock Bajo, convertibles en Factura de Compra.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="GenerateFromLowStock" class="btn-primary" style="background: #8b5cf6;"><i class="fa-solid fa-wand-magic-sparkles"></i> Reposición desde Stock Bajo</a>
+        <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Nueva Orden</a>
+    </div>
+</div>
+
+<div class="glass-panel" style="padding: 0.85rem 1.25rem;">
+    <div class="gq-chips">
+        <a asp-action="Index" class="gq-chip @(string.IsNullOrEmpty(statusFilter) ? "active" : "")">Todas</a>
+        <a asp-action="Index" asp-route-status="Draft" class="gq-chip @(statusFilter == "Draft" ? "active" : "")">Borrador</a>
+        <a asp-action="Index" asp-route-status="Sent" class="gq-chip @(statusFilter == "Sent" ? "active" : "")">Enviadas</a>
+        <a asp-action="Index" asp-route-status="Converted" class="gq-chip @(statusFilter == "Converted" ? "active" : "")">Convertidas en Factura</a>
+        <a asp-action="Index" asp-route-status="Cancelled" class="gq-chip @(statusFilter == "Cancelled" ? "active" : "")">Anuladas</a>
+    </div>
+</div>
+
+<div class="glass-panel">
+    @if (!Model.Any())
+    {
+        <div class="gq-empty-state">
+            <i class="fa-solid fa-clipboard-list"></i>
+            <div style="font-weight:600; color:var(--text-main); margin-bottom:0.35rem;">Sin órdenes de compra</div>
+            <div style="font-size:0.85rem; margin-bottom:1rem;">Podés crear una orden manual o generar borradores automáticos desde el reporte de Stock Bajo.</div>
+            <a asp-action="GenerateFromLowStock" class="btn-primary" style="background:#8b5cf6;">Generar desde Stock Bajo</a>
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>N° Orden</th>
+                        <th>Fecha</th>
+                        <th>Proveedor</th>
+                        <th>Sucursal</th>
+                        <th style="text-align:center;">Ítems</th>
+                        <th style="text-align:right;">Total Est.</th>
+                        <th>Estado</th>
+                        <th style="text-align:right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var o in Model)
+                    {
+                        string badge = o.Status switch
+                        {
+                            PurchaseOrderStatus.Draft => "gq-badge-warning",
+                            PurchaseOrderStatus.Sent => "gq-badge-info",
+                            PurchaseOrderStatus.Converted => "gq-badge-success",
+                            _ => "gq-badge-danger"
+                        };
+                        string statusLbl = o.Status switch
+                        {
+                            PurchaseOrderStatus.Draft => "Borrador",
+                            PurchaseOrderStatus.Sent => "Enviada",
+                            PurchaseOrderStatus.Converted => "Convertida",
+                            _ => "Anulada"
+                        };
+                        <tr>
+                            <td style="font-family:ui-monospace,monospace; font-weight:700;">
+                                <a asp-action="Details" asp-route-id="@o.Id" style="color:var(--accent); text-decoration:none;">@o.OrderNumber</a>
+                            </td>
+                            <td>@o.OrderDate.ToString("dd/MM/yyyy")</td>
+                            <td><strong>@o.Supplier?.Name</strong></td>
+                            <td>@(o.Branch?.Code ?? "-")</td>
+                            <td style="text-align:center;">@o.Items.Count</td>
+                            <td style="text-align:right; font-weight:700;">$@o.TotalEstimated.ToString("N2")</td>
+                            <td><span class="gq-badge @badge">@statusLbl</span></td>
+                            <td style="text-align:right; white-space:nowrap;">
+                                <div style="display:inline-flex; gap:0.35rem;">
+                                    <a asp-action="Details" asp-route-id="@o.Id" class="btn-secondary btn-sm">Ver</a>
+                                    @if (o.Status == PurchaseOrderStatus.Draft || o.Status == PurchaseOrderStatus.Sent)
+                                    {
+                                        <a asp-controller="Purchases" asp-action="Create" asp-route-purchaseOrderId="@o.Id" class="btn-primary btn-sm" style="background:#10b981;">
+                                            <i class="fa-solid fa-file-invoice"></i> Convertir a Factura
+                                        </a>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

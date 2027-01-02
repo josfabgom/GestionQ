@@ -50,6 +50,14 @@ namespace GestionQ.Infrastructure.Data
         public DbSet<StockTransfer> StockTransfers { get; set; }
         public DbSet<StockTransferItem> StockTransferItems { get; set; }
         public DbSet<UserBranch> UserBranches { get; set; }
+        public DbSet<CustomerPaymentReceipt> CustomerPaymentReceipts { get; set; }
+        public DbSet<CustomerPaymentAllocation> CustomerPaymentAllocations { get; set; }
+        public DbSet<CustomerAccountAdjustment> CustomerAccountAdjustments { get; set; }
+        public DbSet<PurchaseOrder> PurchaseOrders { get; set; }
+        public DbSet<PurchaseOrderItem> PurchaseOrderItems { get; set; }
+        public DbSet<Quote> Quotes { get; set; }
+        public DbSet<QuoteItem> QuoteItems { get; set; }
+        public DbSet<AuditLog> AuditLogs { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -317,6 +325,148 @@ namespace GestionQ.Infrastructure.Data
                 .WithMany()
                 .HasForeignKey(pcl => pcl.BranchId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            // Cuentas Corrientes de Clientes y Cobranzas
+            modelBuilder.Entity<CustomerPaymentReceipt>()
+                .HasOne(r => r.Customer)
+                .WithMany(c => c.PaymentReceipts)
+                .HasForeignKey(r => r.CustomerId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CustomerPaymentReceipt>()
+                .HasOne(r => r.Branch)
+                .WithMany()
+                .HasForeignKey(r => r.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CustomerPaymentReceipt>()
+                .HasOne(r => r.PaymentMethod)
+                .WithMany()
+                .HasForeignKey(r => r.PaymentMethodId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CustomerPaymentReceipt>()
+                .HasOne(r => r.User)
+                .WithMany()
+                .HasForeignKey(r => r.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<CustomerPaymentAllocation>()
+                .HasOne(a => a.CustomerPaymentReceipt)
+                .WithMany(r => r.Allocations)
+                .HasForeignKey(a => a.CustomerPaymentReceiptId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CustomerPaymentAllocation>()
+                .HasOne(a => a.Sale)
+                .WithMany()
+                .HasForeignKey(a => a.SaleId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CustomerAccountAdjustment>()
+                .HasOne(a => a.Customer)
+                .WithMany(c => c.Adjustments)
+                .HasForeignKey(a => a.CustomerId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<CustomerAccountAdjustment>()
+                .HasOne(a => a.Branch)
+                .WithMany()
+                .HasForeignKey(a => a.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<CustomerAccountAdjustment>()
+                .HasOne(a => a.User)
+                .WithMany()
+                .HasForeignKey(a => a.UserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<CentralCashMovement>()
+                .HasOne(m => m.CustomerPaymentReceipt)
+                .WithMany()
+                .HasForeignKey(m => m.CustomerPaymentReceiptId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Órdenes de Compra
+            modelBuilder.Entity<PurchaseOrder>()
+                .HasOne(po => po.Supplier)
+                .WithMany()
+                .HasForeignKey(po => po.SupplierId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PurchaseOrder>()
+                .HasOne(po => po.Branch)
+                .WithMany()
+                .HasForeignKey(po => po.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<PurchaseOrder>()
+                .HasOne(po => po.ConvertedPurchase)
+                .WithMany()
+                .HasForeignKey(po => po.ConvertedPurchaseId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<PurchaseOrder>()
+                .HasOne(po => po.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(po => po.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<PurchaseOrderItem>()
+                .HasOne(i => i.PurchaseOrder)
+                .WithMany(po => po.Items)
+                .HasForeignKey(i => i.PurchaseOrderId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<PurchaseOrderItem>()
+                .HasOne(i => i.Product)
+                .WithMany()
+                .HasForeignKey(i => i.ProductId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            // Presupuestos / Cotizaciones
+            modelBuilder.Entity<Quote>()
+                .HasOne(q => q.Customer)
+                .WithMany()
+                .HasForeignKey(q => q.CustomerId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Quote>()
+                .HasOne(q => q.Branch)
+                .WithMany()
+                .HasForeignKey(q => q.BranchId)
+                .OnDelete(DeleteBehavior.Restrict);
+
+            modelBuilder.Entity<Quote>()
+                .HasOne(q => q.ConvertedSale)
+                .WithMany()
+                .HasForeignKey(q => q.ConvertedSaleId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<Quote>()
+                .HasOne(q => q.CreatedByUser)
+                .WithMany()
+                .HasForeignKey(q => q.CreatedByUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            modelBuilder.Entity<QuoteItem>()
+                .HasOne(i => i.Quote)
+                .WithMany(q => q.Items)
+                .HasForeignKey(i => i.QuoteId)
+                .OnDelete(DeleteBehavior.Cascade);
+
+            modelBuilder.Entity<QuoteItem>()
+                .HasOne(i => i.Product)
+                .WithMany()
+                .HasForeignKey(i => i.ProductId)
+                .OnDelete(DeleteBehavior.SetNull);
+
+            // Auditoría Operativa
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(a => a.Timestamp);
+
+            modelBuilder.Entity<AuditLog>()
+                .HasIndex(a => a.Module);
         }
 
         public override int SaveChanges()

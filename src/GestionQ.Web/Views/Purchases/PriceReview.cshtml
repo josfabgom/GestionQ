@@ -1,0 +1,150 @@
+@model List<GestionQ.Web.Controllers.PurchasePriceReviewRow>
+@using GestionQ.Domain.Entities
+@{
+    var purchase = ViewBag.Purchase as Purchase;
+    int branchesCount = (int)(ViewBag.BranchesCount ?? 1);
+    ViewData["Title"] = $"Asistente de Precios - Compra #{purchase?.Id}";
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Asistente de Precios desde Compra</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            @purchase?.DocumentTypeLabel @purchase?.VoucherLetter @purchase?.ReferenceNumber · Proveedor: <strong>@purchase?.Supplier?.Name</strong>
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-controller="Labels" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-barcode"></i> Ir a Etiquetas Pendientes</a>
+        <a asp-action="Details" asp-route-id="@purchase?.Id" class="btn-secondary">Volver a Factura</a>
+    </div>
+</div>
+
+<form asp-action="ApplyPriceReview" method="post">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="purchaseId" value="@purchase?.Id" />
+
+    <div class="glass-panel" style="padding: 1rem 1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+        <div style="display:flex; gap:1.25rem; flex-wrap:wrap; align-items:center;">
+            @if (branchesCount > 1)
+            {
+                <label style="display:inline-flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.88rem; margin:0;">
+                    <input type="checkbox" name="applyAllBranches" value="true" checked />
+                    <span><strong>Aplicar nuevos precios en todas las sucursales (@branchesCount)</strong></span>
+                </label>
+            }
+            else
+            {
+                <input type="hidden" name="applyAllBranches" value="false" />
+            }
+            <label style="display:inline-flex; align-items:center; gap:0.45rem; cursor:pointer; font-size:0.88rem; margin:0;">
+                <input type="checkbox" name="markLabels" value="true" checked />
+                <span><i class="fa-solid fa-barcode" style="color:var(--accent);"></i> Marcar artículos modificados para imprimir etiquetas</span>
+            </label>
+        </div>
+        <div style="display:flex; gap:0.5rem;">
+            <button type="button" class="btn-secondary btn-sm" onclick="toggleAll(true)">Marcar Todos</button>
+            <button type="button" class="btn-secondary btn-sm" onclick="toggleAll(false)">Desmarcar</button>
+            <button type="submit" class="btn-primary" style="background:#10b981;">
+                <i class="fa-solid fa-check-double"></i> Aplicar Precios Seleccionados
+            </button>
+        </div>
+    </div>
+
+    <div class="glass-panel">
+        @if (!Model.Any())
+        {
+            <div style="text-align:center; padding:2rem; color:var(--text-muted);">Esta compra no contiene artículos de inventario.</div>
+        }
+        else
+        {
+            <div class="gq-table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th style="width:42px; text-align:center;">Inc.</th>
+                            <th>Producto</th>
+                            <th style="text-align:right;">Costo Ant.</th>
+                            <th style="text-align:right;">Costo Compra</th>
+                            <th style="text-align:center;">Var. %</th>
+                            <th style="text-align:right;">IVA</th>
+                            <th style="text-align:right; width:115px;">Margen %</th>
+                            <th style="text-align:right;">Venta Ant.</th>
+                            <th style="text-align:right; width:145px;">Nuevo Precio</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @for (int i = 0; i < Model.Count; i++)
+                        {
+                            var r = Model[i];
+                            bool up = r.CostVariationPct > 0.1m;
+                            bool down = r.CostVariationPct < -0.1m;
+                            <tr data-row="@i" data-cost="@r.NewNetCost.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-vat="@r.VatRate.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-int="@r.InternalTax.ToString(System.Globalization.CultureInfo.InvariantCulture)">
+                                <td style="text-align:center;">
+                                    <input type="hidden" name="items[@i].ProductId" value="@r.ProductId" />
+                                    <input type="hidden" name="items[@i].NewNetCost" value="@r.NewNetCost.ToString(System.Globalization.CultureInfo.InvariantCulture)" />
+                                    <input type="checkbox" class="pr-chk" name="items[@i].Apply" value="true" @(r.Apply ? "checked" : "") />
+                                </td>
+                                <td>
+                                    <strong>@r.ProductName</strong>
+                                    <div style="font-size:0.75rem; color:var(--text-muted); font-family:ui-monospace,monospace;">@r.Barcode</div>
+                                </td>
+                                <td style="text-align:right; color:var(--text-muted);">$@r.PreviousCost.ToString("N2")</td>
+                                <td style="text-align:right; font-weight:700;">$@r.NewNetCost.ToString("N2")</td>
+                                <td style="text-align:center;">
+                                    <span class="gq-badge @(up ? "gq-badge-danger" : down ? "gq-badge-success" : "gq-badge-neutral")">
+                                        @(up ? "+" : "")@r.CostVariationPct.ToString("0.#")%
+                                    </span>
+                                </td>
+                                <td style="text-align:right;">@r.VatRate.ToString("0.#")%</td>
+                                <td>
+                                    <input type="number" step="0.1" name="items[@i].ProfitMargin" id="margin_@i"
+                                           value="@r.ProfitMargin.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           class="form-control" style="text-align:right; padding:0.35rem;"
+                                           oninput="recalcFromMargin(@i)" />
+                                </td>
+                                <td style="text-align:right; color:var(--text-muted);">$@r.PreviousSalePrice.ToString("N2")</td>
+                                <td>
+                                    <input type="number" step="0.01" name="items[@i].NewSalePrice" id="price_@i"
+                                           value="@r.SuggestedSalePrice.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                                           class="form-control" style="text-align:right; padding:0.35rem; font-weight:700; color:#10b981;"
+                                           oninput="recalcFromPrice(@i)" />
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        function toggleAll(state) {
+            document.querySelectorAll('.pr-chk').forEach(c => c.checked = state);
+        }
+        function recalcFromMargin(idx) {
+            const tr = document.querySelector(`tr[data-row="${idx}"]`);
+            const cost = parseFloat(tr.dataset.cost) || 0;
+            const vat = parseFloat(tr.dataset.vat) || 0;
+            const intTax = parseFloat(tr.dataset.int) || 0;
+            const margin = parseFloat(document.getElementById('margin_' + idx).value) || 0;
+            const price = (cost * (1 + vat / 100) * (1 + margin / 100)) + intTax;
+            document.getElementById('price_' + idx).value = price.toFixed(2);
+            tr.querySelector('.pr-chk').checked = true;
+        }
+        function recalcFromPrice(idx) {
+            const tr = document.querySelector(`tr[data-row="${idx}"]`);
+            const cost = parseFloat(tr.dataset.cost) || 0;
+            const vat = parseFloat(tr.dataset.vat) || 0;
+            const intTax = parseFloat(tr.dataset.int) || 0;
+            const price = parseFloat(document.getElementById('price_' + idx).value) || 0;
+            const baseWithVat = cost * (1 + vat / 100);
+            if (baseWithVat > 0) {
+                const margin = (((price - intTax) / baseWithVat) - 1) * 100;
+                document.getElementById('margin_' + idx).value = margin.toFixed(1);
+            }
+            tr.querySelector('.pr-chk').checked = true;
+        }
+    </script>
+}

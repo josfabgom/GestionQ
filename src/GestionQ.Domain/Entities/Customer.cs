@@ -26,5 +26,14 @@ public class Customer
     public decimal Balance { get; set; }
     public decimal DiscountPercentage { get; set; } = 0;
 
+    [Display(Name = "Límite de Crédito")]
+    public decimal? CreditLimit { get; set; }
+
+    [Display(Name = "Plazo Pago Habitual (días)")]
+    public int DefaultPaymentTermDays { get; set; } = 30;
+
     public Supplier? LinkedSupplier { get; set; }
+
+    public ICollection<CustomerPaymentReceipt> PaymentReceipts { get; set; } = new List<CustomerPaymentReceipt>();
+    public ICollection<CustomerAccountAdjustment> Adjustments { get; set; } = new List<CustomerAccountAdjustment>();
 }

@@ -1,0 +1,98 @@
+@model GestionQ.Domain.Entities.PurchaseOrder
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = $"Orden de Compra {Model.OrderNumber}";
+    string companyName = ViewBag.CompanyName as string ?? "GestionQ";
+    string digits = new string((Model.Supplier?.Phone ?? "").Where(char.IsDigit).ToArray());
+    string itemsTxt = string.Join("%0A", Model.Items.Select(i => $"• {i.Quantity:0.##} x {i.Product?.Name ?? i.Description}"));
+    string waUrl = !string.IsNullOrEmpty(digits)
+        ? $"https://wa.me/{(digits.StartsWith("54") ? digits : "549" + digits)}?text=" + Uri.EscapeDataString($"Hola {Model.Supplier?.Name}, te enviamos nuestra Orden de Compra {Model.OrderNumber} desde {companyName}:") + "%0A" + itemsTxt
+        : "";
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Orden de Compra @Model.OrderNumber</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Proveedor: <strong>@Model.Supplier?.Name</strong> · Fecha: @Model.OrderDate.ToString("dd/MM/yyyy")
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Print" asp-route-id="@Model.Id" target="_blank" class="btn-secondary"><i class="fa-solid fa-print"></i> Imprimir / PDF</a>
+        @if (!string.IsNullOrEmpty(waUrl))
+        {
+            <a href="@waUrl" target="_blank" class="btn-secondary" style="color:#22c55e;"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>
+        }
+        @if (!string.IsNullOrWhiteSpace(Model.Supplier?.Email))
+        {
+            <form asp-action="SendEmail" asp-route-id="@Model.Id" method="post" style="display:inline;">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-secondary"><i class="fa-solid fa-envelope"></i> Enviar Email</button>
+            </form>
+        }
+        @if (Model.Status == PurchaseOrderStatus.Draft)
+        {
+            <form asp-action="MarkAsSent" asp-route-id="@Model.Id" method="post" style="display:inline;">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-secondary"><i class="fa-solid fa-paper-plane"></i> Marcar Enviada</button>
+            </form>
+        }
+        @if (Model.Status == PurchaseOrderStatus.Draft || Model.Status == PurchaseOrderStatus.Sent)
+        {
+            <a asp-controller="Purchases" asp-action="Create" asp-route-purchaseOrderId="@Model.Id" class="btn-primary" style="background:#10b981;">
+                <i class="fa-solid fa-file-invoice"></i> Convertir a Factura de Compra
+            </a>
+            <form asp-action="Cancel" asp-route-id="@Model.Id" method="post" style="display:inline;" data-confirm="¿Anular la Orden de Compra @Model.OrderNumber?">
+                @Html.AntiForgeryToken()
+                <button type="submit" class="btn-danger"><i class="fa-solid fa-ban"></i> Anular</button>
+            </form>
+        }
+        @if (Model.ConvertedPurchaseId.HasValue)
+        {
+            <a asp-controller="Purchases" asp-action="Details" asp-route-id="@Model.ConvertedPurchaseId.Value" class="btn-primary">
+                <i class="fa-solid fa-arrow-up-right-from-square"></i> Ver Factura Generada
+            </a>
+        }
+        <a asp-action="Index" class="btn-secondary">Listado</a>
+    </div>
+</div>
+
+<div class="glass-panel">
+    <div style="display:flex; justify-content:space-between; flex-wrap:wrap; gap:1rem; margin-bottom:1rem;">
+        <div><strong>Sucursal:</strong> @(Model.Branch?.Name ?? "-") &nbsp;|&nbsp; <strong>Entrega Esperada:</strong> @(Model.ExpectedDate?.ToString("dd/MM/yyyy") ?? "-")</div>
+        <div><strong>Estado:</strong> <span class="gq-badge gq-badge-info">@Model.Status</span></div>
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Model.Notes))
+    {
+        <div style="margin-bottom:1rem; color:var(--text-secondary); font-size:0.88rem;"><strong>Notas:</strong> @Model.Notes</div>
+    }
+    <div class="gq-table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Artículo</th>
+                    <th style="text-align:right;">Cantidad Pedida</th>
+                    <th style="text-align:right;">Costo Estimado</th>
+                    <th style="text-align:right;">Subtotal Est.</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var i in Model.Items)
+                {
+                    <tr>
+                        <td><strong>@(i.Product?.Name ?? i.Description)</strong></td>
+                        <td style="text-align:right;">@i.Quantity.ToString("0.##")</td>
+                        <td style="text-align:right;">$@i.EstimatedUnitCost.ToString("N2")</td>
+                        <td style="text-align:right; font-weight:700;">$@i.SubTotal.ToString("N2")</td>
+                    </tr>
+                }
+            </tbody>
+            <tfoot>
+                <tr>
+                    <th colspan="3" style="text-align:right;">Total Estimado:</th>
+                    <th style="text-align:right; font-size:1.1rem; color:var(--accent);">$@Model.TotalEstimated.ToString("N2")</th>
+                </tr>
+            </tfoot>
+        </table>
+    </div>
+</div>

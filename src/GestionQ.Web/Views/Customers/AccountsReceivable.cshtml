@@ -1,0 +1,144 @@
+@model GestionQ.Web.Models.AccountsReceivableDashboardViewModel
+@using GestionQ.Domain.Entities
+
+@{
+    ViewData["Title"] = "Cuentas a Cobrar y Antigüedad";
+    var currentBranch = ViewBag.CurrentBranch as Branch;
+    string companyName = ViewBag.CompanyName as string ?? "GestionQ";
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Cuentas a Cobrar</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Seguimiento de saldos de clientes en cuenta corriente, antigüedad de deuda y recordatorios por WhatsApp.
+            @if (currentBranch != null)
+            {
+                <strong> · Sucursal: @currentBranch.Name</strong>
+            }
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Index" class="btn-secondary"><i class="fa-solid fa-users"></i> Clientes</a>
+        <a asp-controller="CustomerPayments" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-receipt"></i> Recibos</a>
+        <a asp-controller="CustomerPayments" asp-action="Create" class="btn-primary" style="background:#10b981;"><i class="fa-solid fa-hand-holding-dollar"></i> Registrar Cobro</a>
+    </div>
+</div>
+
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Total a Cobrar</span>
+            <span class="gq-kpi-icon" style="background: rgba(16,185,129,0.14); color: #10b981;"><i class="fa-solid fa-hand-holding-dollar"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: #10b981;">$@Model.TotalReceivable.ToString("N2")</div>
+        <div class="gq-kpi-sub">Saldos a favor de clientes: $@Model.TotalCustomerCredits.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Saldo Vencido</span>
+            <span class="gq-kpi-icon" style="background: rgba(239,68,68,0.14); color: #ef4444;"><i class="fa-solid fa-triangle-exclamation"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: @(Model.TotalOverdue > 0 ? "#ef4444" : "#10b981");">$@Model.TotalOverdue.ToString("N2")</div>
+        <div class="gq-kpi-sub">@Model.OverdueSales.Count comprobante(s) vencido(s)</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Vence en 7 / 30 días</span>
+            <span class="gq-kpi-icon" style="background: rgba(245,158,11,0.14); color: #f59e0b;"><i class="fa-solid fa-calendar-week"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color: #f59e0b;">$@Model.DueNext7Days.ToString("N2")</div>
+        <div class="gq-kpi-sub">Próximos 30 días: $@Model.DueNext30Days.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Clientes con Deuda</span>
+            <span class="gq-kpi-icon" style="background: rgba(56,189,248,0.14); color: #0ea5e9;"><i class="fa-solid fa-users"></i></span>
+        </div>
+        <div class="gq-kpi-value">@Model.TopDebtors.Count</div>
+        <div class="gq-kpi-sub">Cuentas activas con saldo deudor</div>
+    </div>
+</div>
+
+<!-- Antigüedad -->
+<div class="glass-panel">
+    <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem;">Antigüedad de Cartera a Cobrar</h3>
+    <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.85rem;">
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(16,185,129,0.08); border: 1px solid rgba(16,185,129,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Al Día (No Vencido)</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #10b981;">$@Model.AgingCurrent.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(245,158,11,0.08); border: 1px solid rgba(245,158,11,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido 1 - 30 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #f59e0b;">$@Model.Aging1To30.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(249,115,22,0.08); border: 1px solid rgba(249,115,22,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido 31 - 60 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #f97316;">$@Model.Aging31To60.ToString("N2")</div>
+        </div>
+        <div style="padding: 0.85rem; border-radius: 10px; background: rgba(239,68,68,0.08); border: 1px solid rgba(239,68,68,0.25);">
+            <div style="font-size: 0.76rem; color: var(--text-muted);">Vencido +60 días</div>
+            <div style="font-size: 1.25rem; font-weight: 800; color: #ef4444;">$@Model.AgingOver60.ToString("N2")</div>
+        </div>
+    </div>
+</div>
+
+<!-- Ranking de Deudores -->
+<div class="glass-panel">
+    <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 0.85rem;">Clientes con Saldo Pendiente (@Model.TopDebtors.Count)</h3>
+    @if (!Model.TopDebtors.Any())
+    {
+        <div style="text-align:center; padding:2rem; color:#10b981; font-weight:600;">
+            <i class="fa-solid fa-circle-check"></i> No hay clientes con deuda pendiente.
+        </div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Cliente</th>
+                        <th>CUIT / Teléfono</th>
+                        <th style="text-align:right;">Deuda Total</th>
+                        <th style="text-align:right;">Vencido</th>
+                        <th style="text-align:right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var d in Model.TopDebtors)
+                    {
+                        string digits = new string((d.Phone ?? "").Where(char.IsDigit).ToArray());
+                        string waText = Uri.EscapeDataString($"Hola {d.CustomerName}, te recordamos desde {companyName} que tu cuenta corriente presenta un saldo pendiente de ${d.DebtAmount:N2}. ¡Gracias!");
+                        string waLink = !string.IsNullOrEmpty(digits) ? $"https://wa.me/{(digits.StartsWith("54") ? digits : "549" + digits)}?text={waText}" : "";
+                        <tr>
+                            <td>
+                                <a asp-action="Details" asp-route-id="@d.CustomerId" style="font-weight:700; color:var(--text-main); text-decoration:none;">@d.CustomerName</a>
+                                @if (d.HasLinkedSupplier)
+                                {
+                                    <span class="gq-badge gq-badge-info" style="font-size:0.68rem; margin-left:4px;">Doble Rol</span>
+                                }
+                            </td>
+                            <td style="font-size:0.84rem; color:var(--text-secondary);">@(d.Cuit ?? "-") · @(d.Phone ?? "-")</td>
+                            <td style="text-align:right; font-weight:700; color:#ef4444;">$@d.DebtAmount.ToString("N2")</td>
+                            <td style="text-align:right; color:@(d.OverdueAmount > 0 ? "#ef4444" : "var(--text-muted)");">$@d.OverdueAmount.ToString("N2")</td>
+                            <td style="text-align:right; white-space:nowrap;">
+                                <div style="display:inline-flex; gap:0.35rem;">
+                                    @if (!string.IsNullOrEmpty(waLink))
+                                    {
+                                        <a href="@waLink" target="_blank" class="btn-secondary btn-sm" style="color:#22c55e;" title="Enviar recordatorio por WhatsApp"><i class="fa-brands fa-whatsapp"></i></a>
+                                    }
+                                    <a asp-action="Details" asp-route-id="@d.CustomerId" class="btn-secondary btn-sm">Ver Cuenta</a>
+                                    <a asp-controller="CustomerPayments" asp-action="Create" asp-route-customerId="@d.CustomerId" class="btn-primary btn-sm" style="background:#10b981;">Cobrar</a>
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

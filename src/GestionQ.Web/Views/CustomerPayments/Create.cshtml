@@ -1,0 +1,207 @@
+@model GestionQ.Web.Models.CreateCustomerPaymentViewModel
+@using GestionQ.Domain.Entities
+@using GestionQ.Web.Models
+@{
+    ViewData["Title"] = "Registrar Cobro a Cliente";
+    var customers = ViewBag.Customers as List<Customer> ?? new();
+    var paymentMethods = ViewBag.PaymentMethods as List<PaymentMethod> ?? new();
+    var branches = ViewBag.Branches as List<Branch> ?? new();
+    var unpaidSales = ViewBag.UnpaidSales as List<UnpaidCustomerSaleViewModel> ?? new();
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Registrar Cobro a Cliente</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Emití un recibo oficial, imputá comprobantes pendientes y acreditá en Caja Central.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Index" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Volver</a>
+    </div>
+</div>
+
+<form asp-action="Create" method="post" id="custPayForm">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="AllocationsJson" id="AllocationsJson" value="[]" />
+
+    <div style="display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 1.25rem; align-items: start;">
+        <div class="glass-panel">
+            <h3 style="font-size: 0.95rem; color: var(--accent); margin-bottom: 1rem;">1. Datos del Cobro</h3>
+            <div style="display:grid; grid-template-columns: 1.5fr 1fr; gap: 0.85rem;">
+                <div class="form-group">
+                    <label>Cliente *</label>
+                    <select asp-for="CustomerId" id="CustomerId" class="form-control" required onchange="loadCustomerDebt(this.value)">
+                        <option value="">Seleccione Cliente...</option>
+                        @foreach (var c in customers)
+                        {
+                            string balLbl = c.Balance < 0 ? $" — Debe ${Math.Abs(c.Balance):N2}" : (c.Balance > 0 ? $" — A favor ${c.Balance:N2}" : "");
+                            <option value="@c.Id">@c.Name@balLbl</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Sucursal *</label>
+                    <select asp-for="BranchId" class="form-control">
+                        @foreach (var b in branches)
+                        {
+                            <option value="@b.Id">@b.Code - @b.Name</option>
+                        }
+                    </select>
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.85rem;">
+                <div class="form-group">
+                    <label>Fecha Cobro *</label>
+                    <input asp-for="PaymentDate" type="date" class="form-control" required />
+                </div>
+                <div class="form-group">
+                    <label>Medio de Pago *</label>
+                    <select asp-for="PaymentMethodId" class="form-control" required>
+                        @foreach (var pm in paymentMethods)
+                        {
+                            <option value="@pm.Id">@pm.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Importe Recibido ($) *</label>
+                    <input asp-for="Amount" id="AmountInput" type="number" step="0.01" min="0.01" class="form-control" required style="font-weight:700; font-size:1.05rem;" />
+                </div>
+            </div>
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap: 0.85rem;">
+                <div class="form-group">
+                    <label>N° Operación / Referencia</label>
+                    <input asp-for="ReferenceNumber" class="form-control" placeholder="Ej: Transferencia #12345" />
+                </div>
+                <div class="form-group">
+                    <label>Concepto</label>
+                    <input asp-for="Concept" class="form-control" placeholder="Pago cuenta corriente (auto si queda vacío)" />
+                </div>
+            </div>
+
+            <div class="form-group">
+                <label>Observaciones</label>
+                <input asp-for="Notes" class="form-control" placeholder="Notas opcionales..." />
+            </div>
+
+            <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.88rem; margin-top:0.5rem;">
+                <input asp-for="AffectsCentralCash" type="checkbox" />
+                <span><strong>Registrar Ingreso automático en Caja Central</strong></span>
+            </label>
+        </div>
+
+        <!-- Panel Derecho: Imputación a Comprobantes -->
+        <div class="glass-panel">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                <h3 style="font-size: 0.95rem; color: var(--accent); margin:0;">2. Imputar Ventas Pendientes</h3>
+                <button type="button" class="btn-secondary btn-sm" onclick="autoAllocateFifo()">Auto FIFO</button>
+            </div>
+            <div id="debtBanner" style="font-size:0.84rem; color:var(--text-secondary); margin-bottom:0.85rem;">
+                Seleccioná un cliente para ver sus comprobantes pendientes (opcional: también podés cobrar a cuenta).
+            </div>
+            <div id="unpaidList" style="display:flex; flex-direction:column; gap:0.5rem; max-height:320px; overflow-y:auto;"></div>
+            <div style="margin-top:1.15rem; padding-top:0.85rem; border-top:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+                <div>
+                    <div style="font-size:0.75rem; color:var(--text-muted);">Total Imputado</div>
+                    <strong id="allocatedTotalLbl" style="color:#10b981; font-size:1.1rem;">$0.00</strong>
+                </div>
+                <button type="submit" class="btn-primary" style="background:#10b981;">
+                    <i class="fa-solid fa-check"></i> Emitir Recibo
+                </button>
+            </div>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        let currentUnpaid = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(unpaidSales, new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase }));
+        let allocations = {};
+
+        function renderUnpaid() {
+            const box = document.getElementById('unpaidList');
+            box.innerHTML = '';
+            if (!currentUnpaid || currentUnpaid.length === 0) {
+                box.innerHTML = '<div style="font-size:0.82rem; color:var(--text-muted); padding:0.75rem 0;">Sin comprobantes pendientes desglosados (el cobro se acreditará directo al saldo de cuenta corriente).</div>';
+                updateAllocSummary();
+                return;
+            }
+            currentUnpaid.forEach(s => {
+                const val = allocations[s.saleId] || 0;
+                const row = document.createElement('div');
+                row.style.cssText = 'padding:0.6rem; border:1px solid var(--border); border-radius:8px; background:var(--bg-panel-elevated);';
+                row.innerHTML = `
+                    <div style="display:flex; justify-content:space-between; align-items:center; gap:0.5rem;">
+                        <div>
+                            <div style="font-weight:700; font-family:ui-monospace,monospace; font-size:0.85rem;">${s.ticketNumber}</div>
+                            <div style="font-size:0.74rem; color:var(--text-muted);">Vto: ${new Date(s.dueDate).toLocaleDateString('es-AR')} · Pend: $${Number(s.pendingAmount).toFixed(2)}</div>
+                        </div>
+                        <input type="number" step="0.01" min="0" max="${Number(s.pendingAmount).toFixed(2)}"
+                               value="${val > 0 ? val.toFixed(2) : ''}"
+                               placeholder="0.00"
+                               class="form-control" style="width:105px; text-align:right; padding:0.35rem;"
+                               oninput="setAlloc(${s.saleId}, this.value)" />
+                    </div>
+                `;
+                box.appendChild(row);
+            });
+            updateAllocSummary();
+        }
+
+        function setAlloc(saleId, val) {
+            const num = parseFloat(val) || 0;
+            if (num > 0) allocations[saleId] = num;
+            else delete allocations[saleId];
+            updateAllocSummary();
+        }
+
+        function autoAllocateFifo() {
+            let rem = parseFloat(document.getElementById('AmountInput').value) || 0;
+            allocations = {};
+            if (rem <= 0 && currentUnpaid.length > 0) {
+                rem = currentUnpaid.reduce((acc, s) => acc + Number(s.pendingAmount), 0);
+                document.getElementById('AmountInput').value = rem.toFixed(2);
+            }
+            for (const s of currentUnpaid) {
+                if (rem <= 0.005) break;
+                const apply = Math.min(rem, Number(s.pendingAmount));
+                allocations[s.saleId] = Number(apply.toFixed(2));
+                rem = Number((rem - apply).toFixed(2));
+            }
+            renderUnpaid();
+        }
+
+        function updateAllocSummary() {
+            const arr = Object.keys(allocations).map(k => ({ saleId: parseInt(k), amountApplied: allocations[k] }));
+            const sum = arr.reduce((a, b) => a + b.amountApplied, 0);
+            document.getElementById('allocatedTotalLbl').textContent = '$' + sum.toLocaleString('es-AR', { minimumFractionDigits: 2 });
+            document.getElementById('AllocationsJson').value = JSON.stringify(arr);
+        }
+
+        async function loadCustomerDebt(id) {
+            allocations = {};
+            if (!id) {
+                currentUnpaid = [];
+                document.getElementById('debtBanner').textContent = 'Seleccioná un cliente...';
+                renderUnpaid();
+                return;
+            }
+            const r = await fetch('/CustomerPayments/GetCustomerUnpaidSales?customerId=' + id);
+            if (!r.ok) return;
+            const d = await r.json();
+            currentUnpaid = d.unpaidSales || [];
+            document.getElementById('debtBanner').innerHTML = `Deuda total actual de <strong>${d.customerName}</strong>: <strong style="color:#ef4444;">$${Number(d.debt).toLocaleString('es-AR', { minimumFractionDigits: 2 })}</strong>`;
+            if (d.debt > 0) {
+                document.getElementById('AmountInput').value = Number(d.debt).toFixed(2);
+            }
+            autoAllocateFifo();
+        }
+
+        if (currentUnpaid.length > 0) {
+            autoAllocateFifo();
+        } else {
+            renderUnpaid();
+        }
+    </script>
+}

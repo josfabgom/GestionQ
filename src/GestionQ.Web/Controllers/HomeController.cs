@@ -38,6 +38,9 @@ public class HomeController(
         ViewBag.PendingTransfersCount = vm.PendingTransfersCount;
         ViewBag.PendingArcaCount = vm.PendingArcaCount;
         ViewBag.LowStockCount = vm.LowStockCount;
+        ViewBag.DuePayablesWeekAmount = vm.DuePayablesWeekAmount;
+        ViewBag.DuePayablesWeekCount = vm.DuePayablesWeekCount;
+        ViewBag.TotalReceivableAmount = vm.TotalReceivableAmount;
         ViewBag.DailySalesSeries = vm.DailySalesSeries;
         ViewBag.CurrentBranch = currentBranch;
         ViewBag.BranchComparison = vm.BranchComparison;
@@ -131,6 +134,30 @@ public class HomeController(
             DailySalesSeries = series
         };
 
+        // Alertas financieras: Vencimientos de pagos/cheques de la semana + Cuentas a Cobrar
+        var weekLimit = today.AddDays(7);
+        var purchDueQ = context.Purchases.AsNoTracking()
+            .Where(p => p.Status == PurchaseStatus.Received &&
+                        p.DocumentType != PurchaseDocumentType.CreditNote &&
+                        p.TotalAmount > p.PaidAmount + 0.005m &&
+                        p.DueDate != null && p.DueDate <= weekLimit);
+        var checksDueQ = context.PaymentReceiptLines.AsNoTracking()
+            .Where(l => l.CheckStatus == CheckClearingStatus.Pending &&
+                        l.PaymentReceipt != null && l.PaymentReceipt.Status == PaymentReceiptStatus.Active &&
+                        l.CheckDueDate != null && l.CheckDueDate <= weekLimit);
+        if (currentBranch != null)
+        {
+            purchDueQ = purchDueQ.Where(p => p.BranchId == currentBranch.Id);
+            checksDueQ = checksDueQ.Where(l => l.PaymentReceipt!.BranchId == currentBranch.Id);
+        }
+        var purchDueList = await purchDueQ.Select(p => p.TotalAmount - p.PaidAmount).ToListAsync();
+        var checksDueList = await checksDueQ.Select(l => l.Amount).ToListAsync();
+        data.DuePayablesWeekAmount = Math.Round(purchDueList.Sum() + checksDueList.Sum(), 2);
+        data.DuePayablesWeekCount = purchDueList.Count + checksDueList.Count;
+        data.TotalReceivableAmount = Math.Round(await context.Customers.AsNoTracking()
+            .Where(c => c.Balance < -0.005m)
+            .SumAsync(c => (decimal?)(-c.Balance)) ?? 0m, 2);
+
         // Comparativo por sucursal en Vista Global
         if (currentBranch == null && accessibleBranches.Count > 1)
         {
@@ -202,6 +229,9 @@ public class HomeController(
         public int PendingTransfersCount { get; set; }
         public int PendingArcaCount { get; set; }
         public int LowStockCount { get; set; }
+        public decimal DuePayablesWeekAmount { get; set; }
+        public int DuePayablesWeekCount { get; set; }
+        public decimal TotalReceivableAmount { get; set; }
         public List<DailySalesPoint> DailySalesSeries { get; set; } = new();
         public List<BranchSummaryRow> BranchComparison { get; set; } = new();
     }

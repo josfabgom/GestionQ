@@ -30,8 +30,8 @@
         }
         else
         {
-            <a asp-controller="Customers" asp-action="Edit" asp-route-id="@sup.LinkedCustomer.Id" class="btn-secondary" title="Ir a ficha de Cliente">
-                <i class="fa-solid fa-user"></i> Ficha Cliente (#@sup.LinkedCustomer.InternalCode)
+            <a asp-controller="Customers" asp-action="Details" asp-route-id="@sup.LinkedCustomer.Id" class="btn-secondary" title="Ir a cuenta corriente del Cliente">
+                <i class="fa-solid fa-user"></i> Cuenta Cliente (#@sup.LinkedCustomer.InternalCode)
             </a>
         }
         <a asp-controller="Purchases" asp-action="Create" asp-route-supplierId="@sup.Id" class="btn-secondary">
@@ -87,8 +87,8 @@
                         <i class="fa-solid fa-handshake"></i> Compensar Saldos (hasta $@maxCompensable.ToString("N2"))
                     </button>
                 }
-                <a asp-controller="Customers" asp-action="Edit" asp-route-id="@linkedCust.Id" class="btn-secondary">
-                    <i class="fa-solid fa-user"></i> Ver Ficha Cliente
+                <a asp-controller="Customers" asp-action="Details" asp-route-id="@linkedCust.Id" class="btn-secondary">
+                    <i class="fa-solid fa-user"></i> Ver Cuenta Cliente
                 </a>
             </div>
         </div>

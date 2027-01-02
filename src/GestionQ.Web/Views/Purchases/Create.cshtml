@@ -9,6 +9,8 @@
     int? preselectedSupplierId = ViewBag.PreselectedSupplierId as int?;
     var preselectedDocType = (PurchaseDocumentType)(ViewBag.PreselectedDocumentType ?? PurchaseDocumentType.Invoice);
     var relatedPurchase = ViewBag.RelatedPurchase as Purchase;
+    var sourcePurchaseOrder = ViewBag.SourcePurchaseOrder as PurchaseOrder;
+    string preloadedItemsJson = ViewBag.PreloadedItemsJson as string ?? "[]";
 }
 
 <div class="top-bar">
@@ -24,6 +26,18 @@
         <a asp-action="Index" class="btn-secondary"><i class="fa-solid fa-arrow-left"></i> Volver al Listado</a>
     </div>
 </div>
+
+@if (sourcePurchaseOrder != null)
+{
+    <div class="gq-alert-banner gq-alert-info" style="background: rgba(56,189,248,0.1); border-color: rgba(56,189,248,0.4);">
+        <div>
+            <i class="fa-solid fa-clipboard-list" style="color:#0ea5e9;"></i>
+            <strong>Convirtiendo Orden de Compra @sourcePurchaseOrder.OrderNumber</strong> (@sourcePurchaseOrder.Supplier?.Name) —
+            Verificá cantidades recibidas y costos reales de la factura antes de guardar.
+        </div>
+    </div>
+}
+<input type="hidden" id="SourcePurchaseOrderId" value="@(sourcePurchaseOrder?.Id.ToString() ?? "")" />
 
 @if (relatedPurchase != null)
 {
@@ -756,6 +770,8 @@
             formData.append('VoucherNumber', num);
             formData.append('ReferenceNumber', refNum);
             formData.append('RelatedPurchaseId', document.getElementById('RelatedPurchaseId').value || '');
+            const srcPoId = document.getElementById('SourcePurchaseOrderId')?.value || '';
+            if (srcPoId) formData.append('PurchaseOrderId', srcPoId);
             formData.append('CostsIncludeVat', document.getElementById('CostsIncludeVat').checked);
             formData.append('NetAmount', document.getElementById('NetAmount').value || '0');
             formData.append('ExemptAmount', document.getElementById('ExemptAmount').value || '0');
@@ -784,7 +800,24 @@
             .then(r => r.json())
             .then(res => {
                 if (res.success) {
-                    window.location.href = '/Purchases/Details/' + res.purchaseId;
+                    if (entryMode === 'immediate' && !isNc && items.length > 0 && typeof Swal !== 'undefined') {
+                        Swal.fire({
+                            icon: 'success',
+                            title: 'Factura registrada',
+                            text: '¿Querés revisar y ajustar los precios de venta y etiquetas de los productos ingresados?',
+                            showCancelButton: true,
+                            confirmButtonText: 'Revisar Precios ahora',
+                            cancelButtonText: 'Ir al detalle'
+                        }).then(choice => {
+                            if (choice.isConfirmed) {
+                                window.location.href = '/Purchases/PriceReview/' + res.purchaseId;
+                            } else {
+                                window.location.href = '/Purchases/Details/' + res.purchaseId;
+                            }
+                        });
+                    } else {
+                        window.location.href = '/Purchases/Details/' + res.purchaseId;
+                    }
                 } else {
                     showToast(res.message || 'Error al guardar la factura.', 'error');
                     btn.disabled = false;
@@ -1170,5 +1203,16 @@
             if (!manualTaxOverride) recalculateTotals(true);
             showToast(`"${prod.name}" vinculado a la factura.`, 'success');
         }
+
+        // Precargar ítems si venimos de una Orden de Compra
+        (function preloadOrderItems() {
+            const pre = @Html.Raw(preloadedItemsJson);
+            if (Array.isArray(pre) && pre.length > 0) {
+                pre.forEach(p => items.push(p));
+                renderItems();
+                recalculateTotals(true);
+                if (typeof onSupplierChanged === 'function') onSupplierChanged();
+            }
+        })();
     </script>
 }

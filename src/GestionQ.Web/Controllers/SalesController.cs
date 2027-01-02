@@ -21,6 +21,7 @@ namespace GestionQ.Web.Controllers
         private readonly IElectronicInvoicingService _electronicInvoicingService;
         private readonly IBranchContextService _branchContext;
         private readonly IStockService _stockService;
+        private readonly IAuditService _auditService;
 
         public SalesController(
             ApplicationDbContext context, 
@@ -29,7 +30,8 @@ namespace GestionQ.Web.Controllers
             IMercadoPagoService mpService,
             IElectronicInvoicingService electronicInvoicingService,
             IBranchContextService branchContext,
-            IStockService stockService)
+            IStockService stockService,
+            IAuditService auditService)
         {
             _context = context;
             _userManager = userManager;
@@ -38,6 +40,7 @@ namespace GestionQ.Web.Controllers
             _electronicInvoicingService = electronicInvoicingService;
             _branchContext = branchContext;
             _stockService = stockService;
+            _auditService = auditService;
         }
 
         public async Task<IActionResult> Index(DateTime? startDate, DateTime? endDate, string? customerName, string? ticketNumber, string? statusFilter, int page = 1, int pageSize = 50)
@@ -549,6 +552,15 @@ namespace GestionQ.Web.Controllers
             }
 
             await _context.SaveChangesAsync();
+
+            await _auditService.LogAsync(
+                "Ventas",
+                "AnularVenta",
+                $"Anulación Venta #{sale.FormattedTicketNumber} por ${sale.TotalAmount:N2}",
+                entityName: "Sale",
+                entityId: sale.Id.ToString(),
+                severity: "Warning",
+                branchId: sale.BranchId);
 
             return Json(new { success = true, message = "Venta anulada y devuelta correctamente." });
         }

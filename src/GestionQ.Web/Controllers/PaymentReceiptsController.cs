@@ -23,19 +23,22 @@ namespace GestionQ.Web.Controllers
         private readonly IBranchContextService _branchContext;
         private readonly ISupplierAccountService _accountService;
         private readonly IConfiguration _configuration;
+        private readonly IAuditService _auditService;
 
         public PaymentReceiptsController(
             ApplicationDbContext context,
             UserManager<IdentityUser> userManager,
             IBranchContextService branchContext,
             ISupplierAccountService accountService,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            IAuditService auditService)
         {
             _context = context;
             _userManager = userManager;
             _branchContext = branchContext;
             _accountService = accountService;
             _configuration = configuration;
+            _auditService = auditService;
         }
 
         public async Task<IActionResult> Index(
@@ -463,6 +466,17 @@ namespace GestionQ.Web.Controllers
                 }
 
                 await tx.CommitAsync();
+
+                await _auditService.LogAsync(
+                    "Proveedores",
+                    "AnularOrdenPago",
+                    $"Anulación Orden de Pago {receipt.ReceiptNumber} por ${receipt.Amount:N2}",
+                    entityName: "PaymentReceipt",
+                    entityId: receipt.Id.ToString(),
+                    details: $"Motivo: {receipt.CancelReason}",
+                    severity: "Warning",
+                    branchId: receipt.BranchId);
+
                 TempData["Success"] = $"Orden de Pago {receipt.ReceiptNumber} anulada. Saldos y Caja Central revertidos correctamente.";
             }
             catch (Exception ex)

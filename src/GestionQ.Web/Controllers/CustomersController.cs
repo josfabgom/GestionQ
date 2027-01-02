@@ -1,9 +1,13 @@
 ﻿using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using ClosedXML.Excel;
 using GestionQ.Infrastructure.Data;
 using GestionQ.Domain.Entities;
 using GestionQ.Web.Models;
+using GestionQ.Web.Services;
 using GestionQ.Domain.Constants;
 
 namespace GestionQ.Web.Controllers
@@ -13,16 +17,31 @@ namespace GestionQ.Web.Controllers
     {
         private readonly ApplicationDbContext _context;
         private readonly IWebHostEnvironment _hostEnvironment;
-        private readonly Services.IEntityRoleService _entityRoleService;
+        private readonly IEntityRoleService _entityRoleService;
+        private readonly ICustomerAccountService _customerAccountService;
+        private readonly IBranchContextService _branchContext;
+        private readonly IAuditService _auditService;
+        private readonly UserManager<IdentityUser> _userManager;
+        private readonly IConfiguration _config;
 
         public CustomersController(
             ApplicationDbContext context,
             IWebHostEnvironment hostEnvironment,
-            Services.IEntityRoleService entityRoleService)
+            IEntityRoleService entityRoleService,
+            ICustomerAccountService customerAccountService,
+            IBranchContextService branchContext,
+            IAuditService auditService,
+            UserManager<IdentityUser> userManager,
+            IConfiguration config)
         {
             _context = context;
             _hostEnvironment = hostEnvironment;
             _entityRoleService = entityRoleService;
+            _customerAccountService = customerAccountService;
+            _branchContext = branchContext;
+            _auditService = auditService;
+            _userManager = userManager;
+            _config = config;
         }
 
         public async Task<IActionResult> Index(string? q, string? search, int page = 1, int pageSize = 50)
@@ -348,6 +367,245 @@ namespace GestionQ.Web.Controllers
             }
             ViewBag.TaxConditions = new Microsoft.AspNetCore.Mvc.Rendering.SelectList(await _context.TaxConditions.Where(t => t.IsActive).ToListAsync(), "Id", "Name", model.TaxConditionId);
             return View(model);
+        }
+
+        public async Task<IActionResult> Details(int id, DateTime? fromDate, DateTime? toDate, string? tab)
+        {
+            var vm = await _customerAccountService.BuildCustomerAccountDetailsAsync(id, fromDate, toDate);
+            if (vm == null) return NotFound();
+
+            vm.Branches = await _branchContext.GetAccessibleBranchesAsync();
+            vm.DefaultBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+            ViewBag.ActiveTab = string.IsNullOrWhiteSpace(tab) ? "ledger" : tab;
+            ViewBag.CompanyName = _config["CompanyInfo:FantasyName"] ?? _config["CompanyInfo:Name"] ?? "GestionQ";
+            return View(vm);
+        }
+
+        public async Task<IActionResult> AccountsReceivable()
+        {
+            var currentBranch = await _branchContext.GetCurrentBranchAsync();
+            var vm = await _customerAccountService.BuildAccountsReceivableDashboardAsync(currentBranch?.Id);
+            ViewBag.CurrentBranch = currentBranch;
+            ViewBag.CompanyName = _config["CompanyInfo:FantasyName"] ?? _config["CompanyInfo:Name"] ?? "GestionQ";
+            return View(vm);
+        }
+
+        public async Task<IActionResult> PrintLedger(int id, DateTime? fromDate, DateTime? toDate)
+        {
+            var vm = await _customerAccountService.BuildCustomerAccountDetailsAsync(id, fromDate, toDate);
+            if (vm == null) return NotFound();
+
+            ViewBag.CompanyName = _config["CompanyInfo:FantasyName"] ?? _config["CompanyInfo:Name"] ?? "GestionQ";
+            ViewBag.CompanyCuit = _config["CompanyInfo:Cuit"] ?? "";
+            ViewBag.CompanyAddress = _config["CompanyInfo:Address"] ?? "";
+            return View(vm);
+        }
+
+        public async Task<IActionResult> ExportLedgerExcel(int id, DateTime? fromDate, DateTime? toDate)
+        {
+            var vm = await _customerAccountService.BuildCustomerAccountDetailsAsync(id, fromDate, toDate);
+            if (vm == null) return NotFound();
+
+            using var wb = new XLWorkbook();
+            var ws = wb.Worksheets.Add("Cuenta Corriente");
+
+            ws.Cell(1, 1).Value = $"Resumen Cuenta Corriente - {vm.Customer.Name}";
+            ws.Cell(1, 1).Style.Font.Bold = true;
+            ws.Cell(1, 1).Style.Font.FontSize = 14;
+            ws.Cell(2, 1).Value = $"CUIT/DNI: {vm.Customer.Cuit ?? vm.Customer.Dni ?? "-"} | Emitido: {DateTime.Now:dd/MM/yyyy HH:mm}";
+
+            string[] headers = { "Fecha", "Comprobante", "Detalle", "Suc.", "Debe (Deuda)", "Haber (Pago)", "Saldo Deudor", "Estado" };
+            for (int c = 0; c < headers.Length; c++)
+            {
+                var cell = ws.Cell(4, c + 1);
+                cell.Value = headers[c];
+                cell.Style.Font.Bold = true;
+                cell.Style.Fill.BackgroundColor = XLColor.FromHtml("#1E293B");
+                cell.Style.Font.FontColor = XLColor.White;
+            }
+
+            int row = 5;
+            if (vm.FromDate.HasValue)
+            {
+                ws.Cell(row, 1).Value = vm.FromDate.Value.ToString("dd/MM/yyyy");
+                ws.Cell(row, 2).Value = "SALDO ANTERIOR";
+                ws.Cell(row, 7).Value = vm.OpeningDebt;
+                ws.Cell(row, 7).Style.NumberFormat.Format = "$ #,##0.00";
+                ws.Row(row).Style.Font.Bold = true;
+                row++;
+            }
+
+            foreach (var r in vm.LedgerRows)
+            {
+                ws.Cell(row, 1).Value = r.Date.ToString("dd/MM/yyyy");
+                ws.Cell(row, 2).Value = r.DocumentLabel;
+                ws.Cell(row, 3).Value = r.Description;
+                ws.Cell(row, 4).Value = r.BranchCode ?? "-";
+                ws.Cell(row, 5).Value = r.Debit;
+                ws.Cell(row, 6).Value = r.Credit;
+                ws.Cell(row, 7).Value = r.RunningDebt;
+                ws.Cell(row, 8).Value = r.StatusBadge ?? "";
+                for (int col = 5; col <= 7; col++)
+                    ws.Cell(row, col).Style.NumberFormat.Format = "$ #,##0.00";
+                row++;
+            }
+
+            ws.Cell(row + 1, 6).Value = "SALDO ACTUAL:";
+            ws.Cell(row + 1, 6).Style.Font.Bold = true;
+            ws.Cell(row + 1, 7).Value = vm.CurrentDebt;
+            ws.Cell(row + 1, 7).Style.Font.Bold = true;
+            ws.Cell(row + 1, 7).Style.NumberFormat.Format = "$ #,##0.00";
+            ws.Columns().AdjustToContents();
+
+            using var ms = new MemoryStream();
+            wb.SaveAs(ms);
+            string safeName = new string(vm.Customer.Name.Where(ch => char.IsLetterOrDigit(ch) || ch == ' ').ToArray()).Replace(' ', '_');
+            return File(ms.ToArray(), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", $"CtaCte_Cliente_{safeName}_{DateTime.Now:yyyyMMdd}.xlsx");
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Customers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> AddAdjustment(
+            int customerId,
+            DateTime date,
+            CustomerAdjustmentType type,
+            decimal amount,
+            string concept,
+            string? notes,
+            int? branchId)
+        {
+            if (amount <= 0m || string.IsNullOrWhiteSpace(concept))
+            {
+                TempData["Error"] = "Debe indicar un importe mayor a $0 y un concepto.";
+                return RedirectToAction(nameof(Details), new { id = customerId });
+            }
+
+            var customer = await _context.Customers.FindAsync(customerId);
+            if (customer == null) return NotFound();
+
+            var user = await _userManager.GetUserAsync(User);
+            int targetBranchId = branchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+
+            var adj = new CustomerAccountAdjustment
+            {
+                CustomerId = customerId,
+                BranchId = targetBranchId,
+                Date = date.Date,
+                Type = type,
+                Amount = Math.Round(amount, 2),
+                Concept = concept.Trim(),
+                Notes = notes?.Trim(),
+                UserId = user?.Id,
+                CreatedAt = DateTime.Now
+            };
+
+            _context.CustomerAccountAdjustments.Add(adj);
+            // Debit / InitialDebt resta Balance (cliente nos debe más); Credit suma Balance
+            decimal delta = type == CustomerAdjustmentType.Credit ? adj.Amount : -adj.Amount;
+            customer.Balance = Math.Round(customer.Balance + delta, 2);
+
+            await _context.SaveChangesAsync();
+
+            await _auditService.LogAsync(
+                "Clientes",
+                "AjusteCtaCte",
+                $"Ajuste ({type}) de ${adj.Amount:N2} en Cta. Cte. de {customer.Name}: {adj.Concept}",
+                entityName: "CustomerAccountAdjustment",
+                entityId: adj.Id.ToString(),
+                severity: "Warning",
+                branchId: targetBranchId);
+
+            TempData["Success"] = "Ajuste de cuenta corriente registrado correctamente.";
+            return RedirectToAction(nameof(Details), new { id = customerId });
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Customers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> DeleteAdjustment(int id)
+        {
+            var adj = await _context.CustomerAccountAdjustments
+                .Include(a => a.Customer)
+                .FirstOrDefaultAsync(a => a.Id == id);
+            if (adj == null) return NotFound();
+
+            int customerId = adj.CustomerId;
+            if (adj.Customer != null)
+            {
+                decimal reverseDelta = adj.Type == CustomerAdjustmentType.Credit ? -adj.Amount : adj.Amount;
+                adj.Customer.Balance = Math.Round(adj.Customer.Balance + reverseDelta, 2);
+            }
+
+            _context.CustomerAccountAdjustments.Remove(adj);
+            await _context.SaveChangesAsync();
+
+            await _auditService.LogAsync(
+                "Clientes",
+                "EliminarAjusteCtaCte",
+                $"Ajuste eliminado (${adj.Amount:N2}) en Cta. Cte. de {adj.Customer?.Name}: {adj.Concept}",
+                entityName: "CustomerAccountAdjustment",
+                entityId: id.ToString(),
+                severity: "Warning",
+                branchId: adj.BranchId);
+
+            TempData["Success"] = "Ajuste eliminado y saldo actualizado.";
+            return RedirectToAction(nameof(Details), new { id = customerId });
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Customers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> RecalculateBalance(int id)
+        {
+            decimal bal = await _customerAccountService.RecalculateCustomerBalanceAsync(id, saveChanges: true);
+            TempData["Success"] = $"Saldo recalculado desde comprobantes: ${bal:N2}.";
+            return RedirectToAction(nameof(Details), new { id });
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Customers.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> CompensateBalances(int id, decimal amount, string? notes)
+        {
+            var customer = await _context.Customers
+                .Include(c => c.LinkedSupplier)
+                .FirstOrDefaultAsync(c => c.Id == id);
+
+            if (customer?.LinkedSupplier == null)
+            {
+                TempData["Error"] = "Este cliente no tiene un Proveedor vinculado.";
+                return RedirectToAction(nameof(Details), new { id });
+            }
+
+            var user = await _userManager.GetUserAsync(User);
+            int branchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+
+            var res = await _entityRoleService.CompensateBalancesAsync(
+                customer.LinkedSupplier.Id,
+                amount,
+                branchId,
+                user?.Id,
+                notes);
+
+            if (res.Success)
+            {
+                await _auditService.LogAsync(
+                    "Clientes",
+                    "CompensacionSaldos",
+                    $"Compensación Cliente↔Proveedor de ${amount:N2} ({res.ReceiptNumber}) para {customer.Name}",
+                    entityName: "Customer",
+                    entityId: id.ToString(),
+                    severity: "Info",
+                    branchId: branchId);
+                TempData["Success"] = res.Message;
+            }
+            else
+            {
+                TempData["Error"] = res.Message;
+            }
+
+            return RedirectToAction(nameof(Details), new { id });
         }
 
         [HttpPost]

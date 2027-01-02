@@ -1,0 +1,157 @@
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = "Nueva Orden de Compra";
+    var suppliers = ViewBag.Suppliers as List<Supplier> ?? new();
+    var branches = ViewBag.Branches as List<Branch> ?? new();
+    int defBranchId = (int)(ViewBag.DefaultBranchId ?? 1);
+    int? preSupId = ViewBag.PreselectedSupplierId as int?;
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Nueva Orden de Compra</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">Armá un pedido de mercadería al proveedor sin afectar stock ni cuenta corriente todavía.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Index" class="btn-secondary">Volver</a>
+    </div>
+</div>
+
+<form asp-action="Create" method="post" id="poForm">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="itemsJson" id="poItemsJson" value="[]" />
+
+    <div class="glass-panel">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem;">
+            <div class="form-group">
+                <label>Proveedor *</label>
+                <select name="supplierId" class="form-control" required>
+                    <option value="">Seleccione Proveedor...</option>
+                    @foreach (var s in suppliers)
+                    {
+                        <option value="@s.Id" selected="@(preSupId == s.Id ? "selected" : null)">@s.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Sucursal Destino</label>
+                <select name="branchId" class="form-control">
+                    @foreach (var b in branches)
+                    {
+                        <option value="@b.Id" selected="@(defBranchId == b.Id ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Fecha Pedido</label>
+                <input type="date" name="orderDate" value="@DateTime.Today.ToString("yyyy-MM-dd")" class="form-control" required />
+            </div>
+            <div class="form-group">
+                <label>Entrega Esperada</label>
+                <input type="date" name="expectedDate" value="@DateTime.Today.AddDays(5).ToString("yyyy-MM-dd")" class="form-control" />
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Observaciones para el proveedor</label>
+            <input type="text" name="notes" class="form-control" placeholder="Ej: Entregar por depósito trasero..." />
+        </div>
+    </div>
+
+    <div class="glass-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:1rem;">
+            <h3 style="margin:0; font-size:0.95rem; color:var(--accent);">Artículos del Pedido</h3>
+            <div style="position:relative; flex:1; max-width:420px;">
+                <input type="text" id="poProdSearch" class="form-control" placeholder="Buscar producto por nombre, código o barras..." autocomplete="off" oninput="searchPoProduct(this.value)" />
+                <div id="poSearchResults" class="glass-panel" style="display:none; position:absolute; width:100%; z-index:100; padding:0.3rem; max-height:220px; overflow-y:auto; margin-top:4px;"></div>
+            </div>
+        </div>
+
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Producto</th>
+                        <th style="width:120px; text-align:right;">Cantidad</th>
+                        <th style="width:150px; text-align:right;">Costo Est. ($)</th>
+                        <th style="width:140px; text-align:right;">Subtotal</th>
+                        <th style="width:50px;"></th>
+                    </tr>
+                </thead>
+                <tbody id="poItemsBody"></tbody>
+            </table>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem; padding-top:0.85rem; border-top:1px solid var(--border);">
+            <div style="font-size:1.1rem; font-weight:700;">Total Estimado: <span id="poTotalLbl" style="color:var(--accent);">$0.00</span></div>
+            <button type="submit" class="btn-primary" onclick="return preparePoSubmit()"><i class="fa-solid fa-save"></i> Guardar Orden de Compra</button>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        let poItems = [];
+        let poTimer = null;
+
+        function searchPoProduct(q) {
+            clearTimeout(poTimer);
+            const box = document.getElementById('poSearchResults');
+            if (!q || q.trim().length < 2) { box.style.display = 'none'; return; }
+            poTimer = setTimeout(() => {
+                fetch('/Products/Search?q=' + encodeURIComponent(q.trim()))
+                    .then(r => r.json())
+                    .then(data => {
+                        box.innerHTML = '';
+                        if (!data || !data.length) { box.style.display = 'none'; return; }
+                        data.forEach(p => {
+                            const div = document.createElement('div');
+                            div.style.cssText = 'padding:0.45rem 0.65rem; cursor:pointer; border-radius:6px; font-size:0.85rem;';
+                            div.onmouseenter = () => div.style.background = 'var(--bg-hover)';
+                            div.onmouseleave = () => div.style.background = 'transparent';
+                            div.innerHTML = `<strong>${p.name}</strong> <span style="color:var(--text-muted);">#${p.internalCode} · Costo $${Number(p.baseCost || 0).toFixed(2)}</span>`;
+                            div.onclick = () => {
+                                addPoItem(p);
+                                box.style.display = 'none';
+                                document.getElementById('poProdSearch').value = '';
+                            };
+                            box.appendChild(div);
+                        });
+                        box.style.display = 'block';
+                    });
+            }, 150);
+        }
+
+        function addPoItem(p) {
+            const ex = poItems.find(x => x.productId === p.id);
+            if (ex) { ex.quantity += 1; }
+            else { poItems.push({ productId: p.id, description: p.name, quantity: 1, estimatedUnitCost: Number(p.baseCost || 0) }); }
+            renderPoItems();
+        }
+
+        function renderPoItems() {
+            const tbody = document.getElementById('poItemsBody');
+            tbody.innerHTML = '';
+            let total = 0;
+            poItems.forEach((it, idx) => {
+                const sub = it.quantity * it.estimatedUnitCost;
+                total += sub;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><strong>${it.description}</strong></td>
+                    <td><input type="number" step="0.01" min="0.01" value="${it.quantity}" class="form-control" style="text-align:right; padding:0.35rem;" onchange="poItems[${idx}].quantity = parseFloat(this.value)||1; renderPoItems();" /></td>
+                    <td><input type="number" step="0.01" min="0" value="${it.estimatedUnitCost}" class="form-control" style="text-align:right; padding:0.35rem;" onchange="poItems[${idx}].estimatedUnitCost = parseFloat(this.value)||0; renderPoItems();" /></td>
+                    <td style="text-align:right; font-weight:700;">$${sub.toFixed(2)}</td>
+                    <td><button type="button" class="btn-danger btn-sm" onclick="poItems.splice(${idx},1); renderPoItems();">&times;</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+            document.getElementById('poTotalLbl').textContent = '$' + total.toLocaleString('es-AR', { minimumFractionDigits: 2 });
+        }
+
+        function preparePoSubmit() {
+            if (poItems.length === 0) { showToast('Agregá al menos un producto al pedido.', 'error'); return false; }
+            document.getElementById('poItemsJson').value = JSON.stringify(poItems);
+            return true;
+        }
+    </script>
+}

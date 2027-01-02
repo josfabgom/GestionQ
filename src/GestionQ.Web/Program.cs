@@ -27,7 +27,11 @@ builder.Services.AddHttpContextAccessor();
 builder.Services.AddControllersWithViews();
 builder.Services.AddScoped<GestionQ.Web.Services.IBranchContextService, GestionQ.Web.Services.BranchContextService>();
 builder.Services.AddScoped<GestionQ.Web.Services.ISupplierAccountService, GestionQ.Web.Services.SupplierAccountService>();
+builder.Services.AddScoped<GestionQ.Web.Services.ICustomerAccountService, GestionQ.Web.Services.CustomerAccountService>();
 builder.Services.AddScoped<GestionQ.Web.Services.IEntityRoleService, GestionQ.Web.Services.EntityRoleService>();
+builder.Services.AddScoped<GestionQ.Web.Services.ICashFlowService, GestionQ.Web.Services.CashFlowService>();
+builder.Services.AddScoped<GestionQ.Web.Services.IAuditService, GestionQ.Web.Services.AuditService>();
+builder.Services.AddSingleton<GestionQ.Web.Services.IDatabaseBackupService, GestionQ.Web.Services.DatabaseBackupService>();
 builder.Services.AddHttpClient<IElectronicInvoicingService, ArcaElectronicInvoicingService>();
 builder.Services.AddScoped<IScaleService, KretzJDataGateService>();
 builder.Services.AddHttpClient<IMercadoPagoService, MercadoPagoService>();
@@ -42,6 +46,7 @@ builder.Services.AddHostedService<GestionQ.Web.Services.DatabaseInitializationSe
 builder.Services.AddHostedService<GestionQ.Web.Services.NgrokTunnelService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.StatsSyncService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.ArcaRetryBackgroundService>();
+builder.Services.AddHostedService<GestionQ.Web.Services.AutoBackupBackgroundService>();
 
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, AuthorizationPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();

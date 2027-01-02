@@ -1,0 +1,200 @@
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = "Nuevo Presupuesto";
+    var customers = ViewBag.Customers as List<Customer> ?? new();
+    var branches = ViewBag.Branches as List<Branch> ?? new();
+    int defBranchId = (int)(ViewBag.DefaultBranchId ?? 1);
+    int? preCustId = ViewBag.PreselectedCustomerId as int?;
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Nuevo Presupuesto / Cotización</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">No descuenta stock ni factura hasta que lo conviertas en Venta.</span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Index" class="btn-secondary">Volver</a>
+    </div>
+</div>
+
+<form asp-action="Create" method="post" id="quoteForm">
+    @Html.AntiForgeryToken()
+    <input type="hidden" name="itemsJson" id="qItemsJson" value="[]" />
+
+    <div class="glass-panel">
+        <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap:0.85rem;">
+            <div class="form-group">
+                <label>Cliente Registrado (opcional)</label>
+                <select name="customerId" id="qCustomerId" class="form-control" onchange="onQuoteCustomerSelect(this)">
+                    <option value="">-- Cliente ocasional / prospecto --</option>
+                    @foreach (var c in customers)
+                    {
+                        <option value="@c.Id"
+                                data-name="@c.Name"
+                                data-email="@c.Email"
+                                data-phone="@c.Phone"
+                                data-cuit="@c.Cuit"
+                                selected="@(preCustId == c.Id ? "selected" : null)">
+                            @c.Name @(!string.IsNullOrEmpty(c.Cuit) ? $"({c.Cuit})" : "")
+                        </option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Nombre / Razón Social *</label>
+                <input type="text" name="customerName" id="qCustomerName" class="form-control" placeholder="Ej: Consumidor Final o Empresa" required />
+            </div>
+            <div class="form-group">
+                <label>Teléfono / WhatsApp</label>
+                <input type="text" name="customerPhone" id="qCustomerPhone" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label>Email</label>
+                <input type="email" name="customerEmail" id="qCustomerEmail" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label>CUIT / DNI</label>
+                <input type="text" name="customerCuit" id="qCustomerCuit" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label>Sucursal</label>
+                <select name="branchId" class="form-control">
+                    @foreach (var b in branches)
+                    {
+                        <option value="@b.Id" selected="@(defBranchId == b.Id ? "selected" : null)">@b.Code - @b.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="form-group">
+                <label>Validez (días)</label>
+                <input type="number" name="validDays" value="15" min="1" max="180" class="form-control" />
+            </div>
+            <div class="form-group">
+                <label>Descuento Global (%)</label>
+                <input type="number" step="0.1" min="0" max="100" name="discountPercent" id="qGlobalDisc" value="0" class="form-control" oninput="renderQuoteItems()" />
+            </div>
+        </div>
+        <div class="form-group">
+            <label>Condiciones / Notas</label>
+            <input type="text" name="notes" class="form-control" placeholder="Ej: Precios sujetos a variación cambiaria. Forma de pago a convenir." />
+        </div>
+    </div>
+
+    <div class="glass-panel">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:0.75rem; flex-wrap:wrap; margin-bottom:1rem;">
+            <h3 style="margin:0; font-size:0.95rem; color:var(--accent);">Ítems a Cotizar</h3>
+            <div style="display:flex; gap:0.5rem; flex:1; max-width:560px;">
+                <div style="position:relative; flex:1;">
+                    <input type="text" id="qProdSearch" class="form-control" placeholder="Buscar producto del catálogo..." autocomplete="off" oninput="searchQuoteProduct(this.value)" />
+                    <div id="qSearchResults" class="glass-panel" style="display:none; position:absolute; width:100%; z-index:100; padding:0.3rem; max-height:220px; overflow-y:auto; margin-top:4px;"></div>
+                </div>
+                <button type="button" class="btn-secondary" onclick="addCustomQuoteItem()"><i class="fa-solid fa-plus"></i> Ítem Libre</button>
+            </div>
+        </div>
+
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Descripción</th>
+                        <th style="width:105px; text-align:right;">Cant.</th>
+                        <th style="width:135px; text-align:right;">Precio Unit.</th>
+                        <th style="width:95px; text-align:right;">Desc %</th>
+                        <th style="width:135px; text-align:right;">Subtotal</th>
+                        <th style="width:45px;"></th>
+                    </tr>
+                </thead>
+                <tbody id="qItemsBody"></tbody>
+            </table>
+        </div>
+
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-top:1rem; padding-top:0.85rem; border-top:1px solid var(--border); flex-wrap:wrap; gap:1rem;">
+            <div style="font-size:1.15rem; font-weight:800;">TOTAL PRESUPUESTO: <span id="qTotalLbl" style="color:#10b981;">$0.00</span></div>
+            <button type="submit" class="btn-primary" onclick="return prepareQuoteSubmit()"><i class="fa-solid fa-save"></i> Guardar Presupuesto</button>
+        </div>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        let qItems = [];
+        let qTimer = null;
+
+        function onQuoteCustomerSelect(sel) {
+            const opt = sel.options[sel.selectedIndex];
+            if (!opt || !opt.value) return;
+            document.getElementById('qCustomerName').value = opt.dataset.name || '';
+            document.getElementById('qCustomerEmail').value = opt.dataset.email || '';
+            document.getElementById('qCustomerPhone').value = opt.dataset.phone || '';
+            document.getElementById('qCustomerCuit').value = opt.dataset.cuit || '';
+        }
+
+        function searchQuoteProduct(q) {
+            clearTimeout(qTimer);
+            const box = document.getElementById('qSearchResults');
+            if (!q || q.trim().length < 2) { box.style.display = 'none'; return; }
+            qTimer = setTimeout(() => {
+                fetch('/Products/Search?q=' + encodeURIComponent(q.trim()))
+                    .then(r => r.json())
+                    .then(data => {
+                        box.innerHTML = '';
+                        if (!data || !data.length) { box.style.display = 'none'; return; }
+                        data.forEach(p => {
+                            const div = document.createElement('div');
+                            div.style.cssText = 'padding:0.45rem 0.65rem; cursor:pointer; border-radius:6px; font-size:0.85rem;';
+                            div.onmouseenter = () => div.style.background = 'var(--bg-hover)';
+                            div.onmouseleave = () => div.style.background = 'transparent';
+                            div.innerHTML = `<strong>${p.name}</strong> <span style="color:#10b981; font-weight:700;">$${Number(p.price || 0).toFixed(2)}</span>`;
+                            div.onclick = () => {
+                                qItems.push({ productId: p.id, description: p.name, quantity: 1, unitPrice: Number(p.price || 0), discountPercent: 0 });
+                                renderQuoteItems();
+                                box.style.display = 'none';
+                                document.getElementById('qProdSearch').value = '';
+                            };
+                            box.appendChild(div);
+                        });
+                        box.style.display = 'block';
+                    });
+            }, 150);
+        }
+
+        function addCustomQuoteItem() {
+            qItems.push({ productId: 0, description: 'Servicio / Artículo personalizado', quantity: 1, unitPrice: 0, discountPercent: 0 });
+            renderQuoteItems();
+        }
+
+        function renderQuoteItems() {
+            const tbody = document.getElementById('qItemsBody');
+            tbody.innerHTML = '';
+            let subSum = 0;
+            qItems.forEach((it, idx) => {
+                const sub = it.quantity * it.unitPrice * (1 - (it.discountPercent || 0) / 100);
+                subSum += sub;
+                const tr = document.createElement('tr');
+                tr.innerHTML = `
+                    <td><input type="text" value="${it.description.replace(/"/g, '&quot;')}" class="form-control" style="padding:0.35rem;" onchange="qItems[${idx}].description = this.value;" /></td>
+                    <td><input type="number" step="0.01" min="0.01" value="${it.quantity}" class="form-control" style="text-align:right; padding:0.35rem;" onchange="qItems[${idx}].quantity = parseFloat(this.value)||1; renderQuoteItems();" /></td>
+                    <td><input type="number" step="0.01" min="0" value="${it.unitPrice}" class="form-control" style="text-align:right; padding:0.35rem;" onchange="qItems[${idx}].unitPrice = parseFloat(this.value)||0; renderQuoteItems();" /></td>
+                    <td><input type="number" step="0.1" min="0" max="100" value="${it.discountPercent}" class="form-control" style="text-align:right; padding:0.35rem;" onchange="qItems[${idx}].discountPercent = parseFloat(this.value)||0; renderQuoteItems();" /></td>
+                    <td style="text-align:right; font-weight:700;">$${sub.toFixed(2)}</td>
+                    <td><button type="button" class="btn-danger btn-sm" onclick="qItems.splice(${idx},1); renderQuoteItems();">&times;</button></td>
+                `;
+                tbody.appendChild(tr);
+            });
+            const gDisc = parseFloat(document.getElementById('qGlobalDisc').value) || 0;
+            const total = Math.max(0, subSum * (1 - gDisc / 100));
+            document.getElementById('qTotalLbl').textContent = '$' + total.toLocaleString('es-AR', { minimumFractionDigits: 2 });
+        }
+
+        function prepareQuoteSubmit() {
+            if (qItems.length === 0) { showToast('Agregá al menos un ítem al presupuesto.', 'error'); return false; }
+            document.getElementById('qItemsJson').value = JSON.stringify(qItems);
+            return true;
+        }
+
+        (function init() {
+            const sel = document.getElementById('qCustomerId');
+            if (sel && sel.value) onQuoteCustomerSelect(sel);
+        })();
+    </script>
+}

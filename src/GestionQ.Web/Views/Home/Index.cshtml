@@ -18,6 +18,9 @@
     int pendingTransfers = (int)(ViewBag.PendingTransfersCount ?? 0);
     int pendingArca = (int)(ViewBag.PendingArcaCount ?? 0);
     int lowStockCount = (int)(ViewBag.LowStockCount ?? 0);
+    decimal duePayablesWeek = (decimal)(ViewBag.DuePayablesWeekAmount ?? 0m);
+    int duePayablesCount = (int)(ViewBag.DuePayablesWeekCount ?? 0);
+    decimal totalReceivable = (decimal)(ViewBag.TotalReceivableAmount ?? 0m);
 
     decimal? dayDiffPct = salesYesterday > 0m
         ? Math.Round(((salesToday - salesYesterday) / salesYesterday) * 100m, 1)
@@ -264,6 +267,28 @@
                     </div>
                 </div>
                 <span class="gq-badge @(lowStockCount > 0 ? "gq-badge-danger" : "gq-badge-success")">@lowStockCount</span>
+            </a>
+
+            <a asp-controller="CashFlow" asp-action="Index" asp-route-days="7" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-calendar-exclamation" style="color: @(duePayablesCount > 0 ? "#f59e0b" : "#10b981"); width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Vencimientos Próximos (7d)</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">@duePayablesCount factura(s)/cheque(s) · Ver Flujo de Caja</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(duePayablesCount > 0 ? "gq-badge-warning" : "gq-badge-success")">$@duePayablesWeek.ToString("N0")</span>
+            </a>
+
+            <a asp-controller="Customers" asp-action="AccountsReceivable" class="dash-alert-item">
+                <div style="display:flex;align-items:center;gap:0.65rem;">
+                    <i class="fa-solid fa-hand-holding-dollar" style="color: #10b981; width: 18px; text-align:center;"></i>
+                    <div>
+                        <div style="font-weight: 600; font-size: 0.87rem;">Cuentas a Cobrar</div>
+                        <div style="font-size: 0.74rem; color: var(--text-muted);">Saldos pendientes de clientes</div>
+                    </div>
+                </div>
+                <span class="gq-badge @(totalReceivable > 0 ? "gq-badge-info" : "gq-badge-neutral")">$@totalReceivable.ToString("N0")</span>
             </a>
         </div>
     </div>

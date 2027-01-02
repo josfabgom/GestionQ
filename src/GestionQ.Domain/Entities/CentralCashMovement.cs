@@ -34,9 +34,13 @@ namespace GestionQ.Domain.Entities
         public int? SourceCashRegisterId { get; set; }
         public CashRegister? SourceCashRegister { get; set; }
 
-        // Opcional: Destino (Recibo de Pago)
+        // Opcional: Destino (Recibo de Pago a Proveedor)
         public int? PaymentReceiptId { get; set; }
         public PaymentReceipt? PaymentReceipt { get; set; }
+
+        // Opcional: Origen (Recibo de Cobro a Cliente)
+        public int? CustomerPaymentReceiptId { get; set; }
+        public CustomerPaymentReceipt? CustomerPaymentReceipt { get; set; }
 
         [Display(Name = "Sucursal")]
         public int? BranchId { get; set; }

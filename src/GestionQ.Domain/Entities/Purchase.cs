@@ -196,6 +196,9 @@ namespace GestionQ.Domain.Entities
 
         public decimal VatAmount { get; set; } = 0;
 
+        public decimal? PreviousUnitCost { get; set; }
+        public decimal? PreviousSalePrice { get; set; }
+
         [NotMapped]
         public decimal SubTotal
         {

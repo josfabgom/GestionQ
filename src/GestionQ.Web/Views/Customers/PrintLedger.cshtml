@@ -1,0 +1,73 @@
+@model GestionQ.Web.Models.CustomerAccountDetailsViewModel
+@{
+    Layout = null;
+    string companyName = ViewBag.CompanyName as string ?? "GestionQ";
+    string companyCuit = ViewBag.CompanyCuit as string ?? "";
+    string companyAddress = ViewBag.CompanyAddress as string ?? "";
+}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="utf-8" />
+    <title>Resumen Cuenta Corriente - @Model.Customer.Name</title>
+    <style>
+        body { font-family: "Segoe UI", Arial, sans-serif; color: #1e293b; margin: 0; padding: 24px; background: #f8fafc; }
+        .box { max-width: 860px; margin: 0 auto; background: #fff; border: 1px solid #cbd5e1; padding: 28px; }
+        .header { display: flex; justify-content: space-between; border-bottom: 2px solid #0f172a; padding-bottom: 14px; margin-bottom: 18px; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 12px; }
+        th { background: #f1f5f9; text-align: left; padding: 8px; border-bottom: 1px solid #cbd5e1; }
+        td { padding: 7px 8px; border-bottom: 1px solid #e2e8f0; }
+        .num { text-align: right; font-family: monospace; }
+        .no-print { text-align: center; margin-bottom: 16px; }
+        .btn { padding: 8px 16px; border-radius: 6px; border: none; background: #0f172a; color: #fff; cursor: pointer; font-weight: 600; text-decoration: none; }
+        @@media print { .no-print { display: none; } body { padding: 0; background: #fff; } .box { border: none; padding: 8px; } }
+    </style>
+</head>
+<body>
+    <div class="no-print">
+        <button onclick="window.print()" class="btn">Imprimir / Guardar PDF</button>
+    </div>
+    <div class="box">
+        <div class="header">
+            <div>
+                <div style="font-size:20px; font-weight:800;">@companyName</div>
+                <div style="font-size:12px; color:#64748b;">@companyCuit @(!string.IsNullOrEmpty(companyAddress) ? $"· {companyAddress}" : "")</div>
+            </div>
+            <div style="text-align:right;">
+                <div style="font-size:18px; font-weight:800;">RESUMEN DE CUENTA CORRIENTE</div>
+                <div style="font-size:12px; color:#64748b;">Emitido: @DateTime.Now.ToString("dd/MM/yyyy HH:mm")</div>
+            </div>
+        </div>
+        <div style="margin-bottom:14px; font-size:14px;">
+            <strong>Cliente:</strong> @Model.Customer.Name &nbsp;|&nbsp;
+            <strong>CUIT/DNI:</strong> @(Model.Customer.Cuit ?? Model.Customer.Dni ?? "-") &nbsp;|&nbsp;
+            <strong>Saldo Actual:</strong> <span style="font-weight:800; color:@(Model.CurrentDebt > 0 ? "#dc2626" : "#16a34a");">$@Model.CurrentDebt.ToString("N2")</span>
+        </div>
+        <table>
+            <thead>
+                <tr>
+                    <th>Fecha</th>
+                    <th>Comprobante</th>
+                    <th>Detalle</th>
+                    <th class="num">Debe</th>
+                    <th class="num">Haber</th>
+                    <th class="num">Saldo</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var r in Model.LedgerRows)
+                {
+                    <tr>
+                        <td>@r.Date.ToString("dd/MM/yyyy")</td>
+                        <td>@r.DocumentLabel</td>
+                        <td>@r.Description</td>
+                        <td class="num">@(r.Debit > 0 ? $"${r.Debit:N2}" : "-")</td>
+                        <td class="num">@(r.Credit > 0 ? $"${r.Credit:N2}" : "-")</td>
+                        <td class="num"><strong>$@r.RunningDebt.ToString("N2")</strong></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</body>
+</html>

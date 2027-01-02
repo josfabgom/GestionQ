@@ -12,6 +12,9 @@
         <span style="font-size: 0.83rem; color: var(--text-muted);">Gestión fiscal (CUIT / Condición IVA) y saldos de clientes.</span>
     </div>
     <div class="top-bar-actions">
+        <a asp-action="AccountsReceivable" class="btn-secondary"><i class="fa-solid fa-calendar-check"></i> Cuentas a Cobrar</a>
+        <a asp-controller="CustomerPayments" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-hand-holding-dollar"></i> Cobranzas</a>
+        <a asp-controller="CustomerPayments" asp-action="Create" class="btn-primary" style="background: #10b981;"><i class="fa-solid fa-money-bill-wave"></i> Registrar Cobro</a>
         <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-user-plus"></i> Nuevo Cliente</a>
     </div>
 </div>
@@ -77,7 +80,7 @@
                                     }
                                     <div>
                                         <div style="font-weight: 600; color: var(--text-main); display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
-                                            <span>@item.Name</span>
+                                            <a asp-action="Details" asp-route-id="@item.Id" style="color: var(--text-main); text-decoration: none;">@item.Name</a>
                                             @if (item.LinkedSupplier != null)
                                             {
                                                 <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@item.LinkedSupplier.Id" class="gq-badge gq-badge-info" style="text-decoration:none; font-size:0.68rem;" title="También es Proveedor — clic para ver su cuenta">
@@ -120,6 +123,11 @@
                             </td>
                             <td style="text-align: right; white-space: nowrap;">
                                 <div style="display: inline-flex; gap: 0.35rem;">
+                                    <a asp-action="Details" asp-route-id="@item.Id" class="btn-primary btn-sm" title="Ver Cuenta Corriente"><i class="fa-solid fa-book-open"></i> Cta. Cte.</a>
+                                    @if (item.Balance < -0.01m)
+                                    {
+                                        <a asp-controller="CustomerPayments" asp-action="Create" asp-route-customerId="@item.Id" class="btn-secondary btn-sm" style="color: #10b981;" title="Cobrar Cuenta Corriente"><i class="fa-solid fa-hand-holding-dollar"></i></a>
+                                    }
                                     @if (item.LinkedSupplier != null)
                                     {
                                         <a asp-controller="Suppliers" asp-action="Details" asp-route-id="@item.LinkedSupplier.Id" class="btn-secondary btn-sm" title="Ver Cuenta Corriente de Proveedor">

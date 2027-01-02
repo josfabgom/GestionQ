@@ -25,6 +25,9 @@
         </p>
     </div>
     <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <a asp-controller="PurchaseOrders" asp-action="GenerateFromLowStock" class="btn-primary" style="padding: 0.5rem 1rem; background: #8b5cf6;">
+            <i class="fa-solid fa-clipboard-list"></i> Generar Órdenes de Compra
+        </a>
         <button type="button" class="btn-primary" style="padding: 0.5rem 1rem; background: #3b82f6;" onclick="window.print()">
             <i class="fa-solid fa-file-pdf"></i> Imprimir / PDF
         </button>

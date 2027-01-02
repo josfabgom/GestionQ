@@ -24,6 +24,8 @@
         <span style="font-size: 0.83rem; color: var(--text-muted);">Carga de comprobantes de proveedores, recepción de stock, impuestos y estado de pago.</span>
     </div>
     <div class="top-bar-actions">
+        <a asp-controller="PurchaseOrders" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-clipboard-list"></i> Órdenes de Compra</a>
+        <a asp-controller="TaxPosition" asp-action="Index" class="btn-secondary"><i class="fa-solid fa-landmark"></i> Libro IVA Compras</a>
         <a asp-controller="Suppliers" asp-action="AccountsPayable" class="btn-secondary"><i class="fa-solid fa-calendar-check"></i> Vencimientos</a>
         <a asp-controller="PaymentReceipts" asp-action="Create" class="btn-secondary"><i class="fa-solid fa-file-invoice-dollar"></i> Emitir Pago</a>
         <a asp-action="Create" class="btn-primary"><i class="fa-solid fa-plus"></i> Cargar Factura</a>

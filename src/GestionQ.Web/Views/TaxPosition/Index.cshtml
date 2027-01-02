@@ -1,0 +1,186 @@
+@using GestionQ.Domain.Entities
+@{
+    ViewData["Title"] = "Posición Mensual de IVA y Libros Digitales";
+    int year = (int)(ViewBag.Year ?? DateTime.Today.Year);
+    int month = (int)(ViewBag.Month ?? DateTime.Today.Month);
+    int salesCount = (int)(ViewBag.SalesCount ?? 0);
+    int purchasesCount = (int)(ViewBag.PurchasesCount ?? 0);
+
+    decimal salesNet = (decimal)(ViewBag.SalesNet ?? 0m);
+    decimal salesVatDebit = (decimal)(ViewBag.SalesVatDebit ?? 0m);
+    decimal salesExempt = (decimal)(ViewBag.SalesExempt ?? 0m);
+    decimal salesTotal = (decimal)(ViewBag.SalesTotal ?? 0m);
+
+    decimal purchNet = (decimal)(ViewBag.PurchNet ?? 0m);
+    decimal purchVatCredit = (decimal)(ViewBag.PurchVatCredit ?? 0m);
+    decimal purchExempt = (decimal)(ViewBag.PurchExempt ?? 0m);
+    decimal purchPerceptions = (decimal)(ViewBag.PurchPerceptions ?? 0m);
+    decimal purchInternal = (decimal)(ViewBag.PurchInternal ?? 0m);
+    decimal purchTotal = (decimal)(ViewBag.PurchTotal ?? 0m);
+
+    decimal technicalBalance = (decimal)(ViewBag.TechnicalBalance ?? 0m);
+    decimal finalEstimated = (decimal)(ViewBag.FinalEstimatedPayable ?? 0m);
+    var purchases = ViewBag.Purchases as List<Purchase> ?? new();
+
+    string[] monthNames = { "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre" };
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Posición Mensual de IVA y Libros ARCA</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Débito Fiscal (Ventas ARCA) vs Crédito Fiscal (Compras) y exportación oficial Portal IVA Digital (RG 3685).
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-controller="ElectronicInvoices" asp-action="ExportLibroIvaVentas" asp-route-year="@year" asp-route-month="@month" class="btn-secondary">
+            <i class="fa-solid fa-file-zipper"></i> Libro IVA Ventas (ZIP)
+        </a>
+        <a asp-action="ExportLibroIvaCompras" asp-route-year="@year" asp-route-month="@month" class="btn-primary" style="background:#0ea5e9;">
+            <i class="fa-solid fa-file-zipper"></i> Libro IVA Compras (ZIP)
+        </a>
+        <a asp-action="ExportPositionExcel" asp-route-year="@year" asp-route-month="@month" class="btn-secondary" style="color:#10b981;">
+            <i class="fa-solid fa-file-excel"></i> Resumen Excel
+        </a>
+    </div>
+</div>
+
+<!-- Selector de Período -->
+<div class="glass-panel" style="padding: 1rem 1.25rem;">
+    <form asp-action="Index" method="get" style="display:flex; gap:0.75rem; align-items:end; flex-wrap:wrap;">
+        <div>
+            <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Mes</label>
+            <select name="month" class="form-control">
+                @for (int m = 1; m <= 12; m++)
+                {
+                    <option value="@m" selected="@(m == month ? "selected" : null)">@monthNames[m]</option>
+                }
+            </select>
+        </div>
+        <div>
+            <label style="font-size:0.75rem; color:var(--text-muted); display:block; margin-bottom:4px;">Año</label>
+            <select name="year" class="form-control">
+                @for (int y = DateTime.Today.Year - 2; y <= DateTime.Today.Year + 1; y++)
+                {
+                    <option value="@y" selected="@(y == year ? "selected" : null)">@y</option>
+                }
+            </select>
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-magnifying-glass"></i> Consultar Período</button>
+    </form>
+</div>
+
+<!-- KPIs Posición IVA -->
+<div class="gq-kpi-grid">
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>IVA Débito Fiscal (Ventas)</span>
+            <span class="gq-kpi-icon" style="background: rgba(239,68,68,0.14); color: #ef4444;"><i class="fa-solid fa-arrow-up-right-from-square"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:#ef4444;">$@salesVatDebit.ToString("N2")</div>
+        <div class="gq-kpi-sub">@salesCount cbtes ARCA · Neto: $@salesNet.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>IVA Crédito Fiscal (Compras)</span>
+            <span class="gq-kpi-icon" style="background: rgba(16,185,129,0.14); color: #10b981;"><i class="fa-solid fa-arrow-down-left"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:#10b981;">$@purchVatCredit.ToString("N2")</div>
+        <div class="gq-kpi-sub">@purchasesCount cbtes compra · Neto: $@purchNet.ToString("N2")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Saldo Técnico (Déb. - Créd.)</span>
+            <span class="gq-kpi-icon" style="background: rgba(245,158,11,0.14); color: #f59e0b;"><i class="fa-solid fa-scale-balanced"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:@(technicalBalance > 0 ? "#f59e0b" : "#10b981");">$@Math.Abs(technicalBalance).ToString("N2")</div>
+        <div class="gq-kpi-sub">@(technicalBalance > 0 ? "Saldo técnico a pagar" : "Saldo técnico a favor")</div>
+    </div>
+
+    <div class="gq-kpi-card">
+        <div class="gq-kpi-head">
+            <span>Posición Final Estimada</span>
+            <span class="gq-kpi-icon" style="background: rgba(99,102,241,0.14); color: var(--accent);"><i class="fa-solid fa-landmark"></i></span>
+        </div>
+        <div class="gq-kpi-value" style="color:@(finalEstimated > 0 ? "#ef4444" : "#10b981");">$@Math.Abs(finalEstimated).ToString("N2")</div>
+        <div class="gq-kpi-sub">@(finalEstimated > 0 ? "Estimado a ingresar (desc. percep. $" + purchPerceptions.ToString("N2") + ")" : "Saldo a favor neto del período")</div>
+    </div>
+</div>
+
+<!-- Comparativa Ventas vs Compras -->
+<div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 1.25rem; margin-bottom:1.25rem;">
+    <div class="glass-panel" style="margin-bottom:0;">
+        <h3 style="font-size:0.95rem; color:var(--accent); margin-bottom:0.85rem;">Resumen Ventas Fiscales (@monthNames[month] @year)</h3>
+        <table class="table">
+            <tr><td>Neto Gravado</td><td style="text-align:right; font-weight:600;">$@salesNet.ToString("N2")</td></tr>
+            <tr><td>Exento / No Gravado</td><td style="text-align:right;">$@salesExempt.ToString("N2")</td></tr>
+            <tr><td><strong>IVA Débito Fiscal</strong></td><td style="text-align:right; font-weight:700; color:#ef4444;">$@salesVatDebit.ToString("N2")</td></tr>
+            <tr><td><strong>Total Facturado ARCA</strong></td><td style="text-align:right; font-weight:800;">$@salesTotal.ToString("N2")</td></tr>
+        </table>
+    </div>
+    <div class="glass-panel" style="margin-bottom:0;">
+        <h3 style="font-size:0.95rem; color:#0ea5e9; margin-bottom:0.85rem;">Resumen Compras Fiscales (@monthNames[month] @year)</h3>
+        <table class="table">
+            <tr><td>Neto Gravado</td><td style="text-align:right; font-weight:600;">$@purchNet.ToString("N2")</td></tr>
+            <tr><td>Exento / No Gravado</td><td style="text-align:right;">$@purchExempt.ToString("N2")</td></tr>
+            <tr><td><strong>IVA Crédito Fiscal</strong></td><td style="text-align:right; font-weight:700; color:#10b981;">$@purchVatCredit.ToString("N2")</td></tr>
+            <tr><td>Percepciones / Imp. Internos</td><td style="text-align:right;">$@((purchPerceptions + purchInternal).ToString("N2"))</td></tr>
+            <tr><td><strong>Total Compras Período</strong></td><td style="text-align:right; font-weight:800;">$@purchTotal.ToString("N2")</td></tr>
+        </table>
+    </div>
+</div>
+
+<!-- Detalle Libro IVA Compras -->
+<div class="glass-panel">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem; flex-wrap:wrap; gap:0.5rem;">
+        <h3 style="margin:0; font-size:0.95rem; color:var(--accent);">Comprobantes incluidos en Libro IVA Compras (@purchases.Count)</h3>
+        <span style="font-size:0.78rem; color:var(--text-muted);">El ZIP incluye <code>COMPRAS_CBTE.txt</code>, <code>COMPRAS_ALICUOTAS.txt</code> (RG 3685) y Excel contable.</span>
+    </div>
+    @if (!purchases.Any())
+    {
+        <div style="text-align:center; padding:1.75rem; color:var(--text-muted);">No hay comprobantes fiscales de compra recibidos en @monthNames[month] @year.</div>
+    }
+    else
+    {
+        <div class="gq-table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Fecha</th>
+                        <th>Comprobante</th>
+                        <th>Proveedor / CUIT</th>
+                        <th style="text-align:right;">Neto</th>
+                        <th style="text-align:right;">IVA</th>
+                        <th style="text-align:right;">Percep.</th>
+                        <th style="text-align:right;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in purchases)
+                    {
+                        bool isNc = p.DocumentType == PurchaseDocumentType.CreditNote;
+                        decimal sign = isNc ? -1m : 1m;
+                        <tr>
+                            <td style="white-space:nowrap;">@p.InvoiceDate.ToString("dd/MM/yyyy")</td>
+                            <td style="font-family:ui-monospace,monospace;">
+                                <a asp-controller="Purchases" asp-action="Details" asp-route-id="@p.Id" style="color:var(--accent); text-decoration:none; font-weight:600;">
+                                    @p.DocumentTypeShortLabel @p.VoucherLetter @p.ReferenceNumber
+                                </a>
+                            </td>
+                            <td>
+                                <strong>@p.Supplier?.Name</strong>
+                                <div style="font-size:0.75rem; color:var(--text-muted);">@(p.Supplier?.TaxId ?? "-")</div>
+                            </td>
+                            <td style="text-align:right;">$@((p.NetAmount * sign).ToString("N2"))</td>
+                            <td style="text-align:right; color:#10b981; font-weight:600;">$@((p.VatAmount * sign).ToString("N2"))</td>
+                            <td style="text-align:right;">$@((p.PerceptionsAmount * sign).ToString("N2"))</td>
+                            <td style="text-align:right; font-weight:700;">$@((p.TotalAmount * sign).ToString("N2"))</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+</div>

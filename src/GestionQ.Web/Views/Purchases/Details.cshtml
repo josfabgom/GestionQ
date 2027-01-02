@@ -42,7 +42,12 @@
         }
         @if (Model.Status == PurchaseStatus.Received && Model.AffectsStock)
         {
-            <a asp-controller="Prices" asp-action="Index" asp-route-purchaseId="@Model.Id" class="btn-secondary"><i class="fa-solid fa-tags"></i> Precios</a>
+            <a asp-action="PriceReview" asp-route-id="@Model.Id" class="btn-primary" style="background: #8b5cf6;">
+                <i class="fa-solid fa-wand-magic-sparkles"></i> Revisar Precios y Etiquetas
+            </a>
+            <a asp-controller="Labels" asp-action="Index" class="btn-secondary" title="Imprimir etiquetas pendientes de góndola">
+                <i class="fa-solid fa-barcode"></i> Etiquetas
+            </a>
         }
         @if (!isCancelled)
         {

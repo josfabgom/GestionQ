@@ -22,6 +22,7 @@ namespace GestionQ.Web.Controllers
         private readonly UserManager<IdentityUser> _userManager;
         private readonly IInvoicePdfParserService _pdfParser;
         private readonly IConfiguration _configuration;
+        private readonly IAuditService _auditService;
 
         public PurchasesController(
             ApplicationDbContext context,
@@ -31,7 +32,8 @@ namespace GestionQ.Web.Controllers
             ISupplierAccountService accountService,
             UserManager<IdentityUser> userManager,
             IInvoicePdfParserService pdfParser,
-            IConfiguration configuration)
+            IConfiguration configuration,
+            IAuditService auditService)
         {
             _context = context;
             _env = env;
@@ -41,6 +43,7 @@ namespace GestionQ.Web.Controllers
             _userManager = userManager;
             _pdfParser = pdfParser;
             _configuration = configuration;
+            _auditService = auditService;
         }
 
         public async Task<IActionResult> Index(
@@ -168,7 +171,7 @@ namespace GestionQ.Web.Controllers
         }
 
         [Authorize(Policy = Permissions.Purchases.Create)]
-        public async Task<IActionResult> Create(int? supplierId, PurchaseDocumentType? documentType, int? relatedPurchaseId)
+        public async Task<IActionResult> Create(int? supplierId, PurchaseDocumentType? documentType, int? relatedPurchaseId, int? purchaseOrderId = null)
         {
             Purchase? related = null;
             if (relatedPurchaseId.HasValue)
@@ -183,6 +186,34 @@ namespace GestionQ.Web.Controllers
                 }
             }
 
+            PurchaseOrder? sourceOrder = null;
+            string preloadedItemsJson = "[]";
+            if (purchaseOrderId.HasValue)
+            {
+                sourceOrder = await _context.PurchaseOrders
+                    .AsNoTracking()
+                    .Include(po => po.Supplier)
+                    .Include(po => po.Items)
+                        .ThenInclude(i => i.Product)
+                            .ThenInclude(p => p!.VatRate)
+                    .FirstOrDefaultAsync(po => po.Id == purchaseOrderId.Value);
+                if (sourceOrder != null)
+                {
+                    supplierId ??= sourceOrder.SupplierId;
+                    preloadedItemsJson = System.Text.Json.JsonSerializer.Serialize(sourceOrder.Items.Select(i => new
+                    {
+                        productId = i.ProductId,
+                        name = i.Product?.Name ?? i.Description ?? $"Producto #{i.ProductId}",
+                        quantity = i.Quantity,
+                        unitCost = i.EstimatedUnitCost,
+                        previousBaseCost = i.EstimatedUnitCost,
+                        discountPercent = 0m,
+                        vatRate = i.Product?.VatRate?.Rate ?? 21m,
+                        isPesable = i.Product?.IsPesable ?? false
+                    }));
+                }
+            }
+
             ViewBag.Suppliers = await _context.Suppliers
                 .AsNoTracking()
                 .Include(s => s.TaxCondition)
@@ -190,12 +221,14 @@ namespace GestionQ.Web.Controllers
                 .OrderBy(s => s.Name)
                 .ToListAsync();
             ViewBag.Branches = await _branchContext.GetAccessibleBranchesAsync();
-            ViewBag.DefaultBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
+            ViewBag.DefaultBranchId = sourceOrder?.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
             ViewBag.PaymentMethods = await _context.PaymentMethods.AsNoTracking().Where(m => m.IsActive).OrderBy(m => m.Name).ToListAsync();
             ViewBag.VatRates = await _context.VatRates.AsNoTracking().Where(v => v.IsActive).OrderByDescending(v => v.Rate).ToListAsync();
             ViewBag.PreselectedSupplierId = supplierId;
             ViewBag.PreselectedDocumentType = documentType ?? PurchaseDocumentType.Invoice;
             ViewBag.RelatedPurchase = related;
+            ViewBag.SourcePurchaseOrder = sourceOrder;
+            ViewBag.PreloadedItemsJson = preloadedItemsJson;
 
             return View();
         }
@@ -431,6 +464,18 @@ namespace GestionQ.Web.Controllers
                     await _accountService.RecalculateSupplierBalanceAsync(purchase.SupplierId, saveChanges: true);
                 }
 
+                // Si proviene de una Orden de Compra, marcarla como convertida
+                if (vm.PurchaseOrderId.HasValue)
+                {
+                    var po = await _context.PurchaseOrders.FindAsync(vm.PurchaseOrderId.Value);
+                    if (po != null)
+                    {
+                        po.Status = PurchaseOrderStatus.Converted;
+                        po.ConvertedPurchaseId = purchase.Id;
+                        await _context.SaveChangesAsync();
+                    }
+                }
+
                 await transaction.CommitAsync();
 
                 return Json(new
@@ -622,6 +667,16 @@ namespace GestionQ.Web.Controllers
                 await _accountService.RecalculateSupplierBalanceAsync(purchase.SupplierId, saveChanges: true);
                 await transaction.CommitAsync();
 
+                await _auditService.LogAsync(
+                    "Compras",
+                    "AnularCompra",
+                    $"Anulación {purchase.DocumentTypeLabel} {purchase.VoucherLetter} {purchase.ReferenceNumber} (${purchase.TotalAmount:N2})",
+                    entityName: "Purchase",
+                    entityId: purchase.Id.ToString(),
+                    details: $"Motivo: {purchase.CancelReason}",
+                    severity: "Warning",
+                    branchId: purchase.BranchId);
+
                 TempData["Success"] = $"Comprobante {purchase.VoucherLetter} {purchase.ReferenceNumber} anulado correctamente.";
                 return RedirectToAction(nameof(Index));
             }
@@ -665,6 +720,10 @@ namespace GestionQ.Web.Controllers
                 if (isCreditNote) continue;
 
                 var bp = await _stockService.GetOrCreateBranchProductAsync(targetBranchId, product.Id);
+
+                // Guardar snapshot previo antes de actualizar para el Asistente de Revisión de Precios
+                if (!item.PreviousUnitCost.HasValue) item.PreviousUnitCost = bp.BaseCost;
+                if (!item.PreviousSalePrice.HasValue) item.PreviousSalePrice = bp.Price;
 
                 // Calcular costo unitario NETO real (descontando bonificación e IVA si el usuario cargó costos finales)
                 decimal netUnitCost = item.UnitCost * (1m - (item.DiscountPercent / 100m));
@@ -1016,6 +1075,157 @@ namespace GestionQ.Web.Controllers
             return Json(new { success = true });
         }
 
+        [Authorize(Policy = Permissions.Purchases.Edit)]
+        public async Task<IActionResult> PriceReview(int id)
+        {
+            var purchase = await _context.Purchases
+                .AsNoTracking()
+                .Include(p => p.Supplier)
+                .Include(p => p.Branch)
+                .Include(p => p.Items)
+                    .ThenInclude(i => i.Product)
+                        .ThenInclude(pr => pr!.VatRate)
+                .FirstOrDefaultAsync(p => p.Id == id);
+
+            if (purchase == null) return NotFound();
+
+            int branchId = purchase.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+            var productIds = purchase.Items.Select(i => i.ProductId).Distinct().ToList();
+            var bpMap = await _context.BranchProducts
+                .AsNoTracking()
+                .Where(bp => bp.BranchId == branchId && productIds.Contains(bp.ProductId))
+                .ToDictionaryAsync(bp => bp.ProductId);
+
+            var rows = new List<PurchasePriceReviewRow>();
+            foreach (var item in purchase.Items)
+            {
+                if (item.Product == null) continue;
+                bpMap.TryGetValue(item.ProductId, out var bp);
+
+                decimal netCost = item.UnitCost * (1m - (item.DiscountPercent / 100m));
+                decimal vatRate = item.VatRate > 0 ? item.VatRate : (item.Product.VatRate?.Rate ?? 0m);
+                if (purchase.CostsIncludeVat && vatRate > 0)
+                    netCost = netCost / (1m + vatRate / 100m);
+                netCost = Math.Round(netCost, 2);
+
+                decimal prevCost = item.PreviousUnitCost ?? bp?.BaseCost ?? netCost;
+                decimal prevPrice = item.PreviousSalePrice ?? bp?.Price ?? item.Product.Price;
+                decimal currentMargin = bp?.ProfitMargin ?? 0m;
+                decimal internalTax = bp?.InternalTax ?? 0m;
+
+                decimal costVarPct = prevCost > 0.01m ? Math.Round(((netCost - prevCost) / prevCost) * 100m, 1) : 0m;
+                decimal suggestedPrice = currentMargin > 0
+                    ? Math.Round((netCost * (1m + vatRate / 100m) * (1m + currentMargin / 100m)) + internalTax, 2)
+                    : (bp?.Price ?? prevPrice);
+
+                rows.Add(new PurchasePriceReviewRow
+                {
+                    ProductId = item.ProductId,
+                    ProductName = item.Product.Name,
+                    Barcode = item.Product.Barcode ?? item.Product.InternalCode.ToString("D5"),
+                    PreviousCost = prevCost,
+                    NewNetCost = netCost,
+                    CostVariationPct = costVarPct,
+                    VatRate = vatRate,
+                    InternalTax = internalTax,
+                    ProfitMargin = currentMargin,
+                    PreviousSalePrice = prevPrice,
+                    CurrentSalePrice = bp?.Price ?? prevPrice,
+                    SuggestedSalePrice = suggestedPrice,
+                    Apply = Math.Abs(costVarPct) >= 0.5m || Math.Abs(suggestedPrice - (bp?.Price ?? prevPrice)) >= 0.5m
+                });
+            }
+
+            ViewBag.Purchase = purchase;
+            ViewBag.BranchId = branchId;
+            ViewBag.BranchesCount = await _context.Branches.CountAsync(b => b.IsActive);
+            return View(rows);
+        }
+
+        [HttpPost]
+        [Authorize(Policy = Permissions.Purchases.Edit)]
+        [ValidateAntiForgeryToken]
+        public async Task<IActionResult> ApplyPriceReview(int purchaseId, bool applyAllBranches, bool markLabels, List<PurchasePriceApplyInput> items)
+        {
+            var purchase = await _context.Purchases.AsNoTracking().FirstOrDefaultAsync(p => p.Id == purchaseId);
+            if (purchase == null) return NotFound();
+
+            int targetBranchId = purchase.BranchId ?? await _branchContext.GetEffectiveWriteBranchIdAsync();
+            var branches = applyAllBranches
+                ? await _context.Branches.Where(b => b.IsActive).ToListAsync()
+                : await _context.Branches.Where(b => b.Id == targetBranchId).ToListAsync();
+
+            var toApply = items.Where(i => i.Apply && i.NewSalePrice > 0).ToList();
+            if (!toApply.Any())
+            {
+                TempData["Message"] = "No seleccionaste productos para actualizar.";
+                return RedirectToAction(nameof(Details), new { id = purchaseId });
+            }
+
+            int updatedCount = 0;
+            foreach (var row in toApply)
+            {
+                var product = await _context.Products.FindAsync(row.ProductId);
+                if (product == null) continue;
+
+                foreach (var br in branches)
+                {
+                    var bp = await _stockService.GetOrCreateBranchProductAsync(br.Id, product.Id);
+                    decimal oldPrice = bp.Price;
+
+                    bp.BaseCost = Math.Round(row.NewNetCost, 2);
+                    bp.ProfitMargin = Math.Round(row.ProfitMargin, 2);
+                    bp.Price = Math.Round(row.NewSalePrice, 2);
+                    if (markLabels) bp.NeedsLabelPrint = true;
+                    bp.LastModified = DateTime.Now;
+
+                    if (br.IsMainBranch)
+                    {
+                        product.Price = bp.Price;
+                        if (markLabels) product.NeedsLabelPrint = true;
+                    }
+
+                    _context.ProductPrices.Add(new ProductPrice
+                    {
+                        ProductId = product.Id,
+                        BranchId = br.Id,
+                        BaseCost = bp.BaseCost,
+                        ProfitMargin = bp.ProfitMargin,
+                        InternalTax = bp.InternalTax,
+                        FinalPrice = bp.Price,
+                        UpdateDate = DateTime.Now
+                    });
+
+                    if (Math.Abs(oldPrice - bp.Price) >= 0.01m)
+                    {
+                        _context.ProductChangeLogs.Add(new ProductChangeLog
+                        {
+                            ProductId = product.Id,
+                            BranchId = br.Id,
+                            ProductName = product.Name,
+                            ChangeDescription = $"Asistente Precios Compra #{purchaseId}: ${oldPrice:N2} → ${bp.Price:N2} (Costo ${bp.BaseCost:N2}, Margen {bp.ProfitMargin:0.##}%)",
+                            DateChanged = DateTime.Now
+                        });
+                    }
+                }
+                updatedCount++;
+            }
+
+            await _context.SaveChangesAsync();
+
+            await _auditService.LogAsync(
+                "Precios",
+                "AsistenteCompra",
+                $"Actualización de {updatedCount} producto(s) desde Compra #{purchaseId} ({(applyAllBranches ? "Todas las sucursales" : "Sucursal compra")})",
+                entityName: "Purchase",
+                entityId: purchaseId.ToString(),
+                severity: "Info",
+                branchId: targetBranchId);
+
+            TempData["Success"] = $"Se actualizaron los precios de {updatedCount} producto(s){(markLabels ? " y se marcaron para imprimir etiquetas de góndola." : ".")}";
+            return RedirectToAction(nameof(Details), new { id = purchaseId });
+        }
+
         private static string? NormalizeDigitsOnly(string? value)
         {
             if (string.IsNullOrWhiteSpace(value)) return null;
@@ -1060,5 +1270,31 @@ namespace GestionQ.Web.Controllers
     {
         public int Id { get; set; }
         public decimal ReceivedQuantity { get; set; }
+    }
+
+    public class PurchasePriceReviewRow
+    {
+        public int ProductId { get; set; }
+        public string ProductName { get; set; } = string.Empty;
+        public string Barcode { get; set; } = string.Empty;
+        public decimal PreviousCost { get; set; }
+        public decimal NewNetCost { get; set; }
+        public decimal CostVariationPct { get; set; }
+        public decimal VatRate { get; set; }
+        public decimal InternalTax { get; set; }
+        public decimal ProfitMargin { get; set; }
+        public decimal PreviousSalePrice { get; set; }
+        public decimal CurrentSalePrice { get; set; }
+        public decimal SuggestedSalePrice { get; set; }
+        public bool Apply { get; set; }
+    }
+
+    public class PurchasePriceApplyInput
+    {
+        public int ProductId { get; set; }
+        public bool Apply { get; set; }
+        public decimal NewNetCost { get; set; }
+        public decimal ProfitMargin { get; set; }
+        public decimal NewSalePrice { get; set; }
     }
 }

@@ -53,8 +53,12 @@
         || string.Equals(currentController, "Scale", StringComparison.OrdinalIgnoreCase);
 
     bool isPurchasesSection = string.Equals(currentController, "Purchases", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "PurchaseOrders", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "Suppliers", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "PaymentReceipts", StringComparison.OrdinalIgnoreCase);
+
+    bool isCustomersSection = string.Equals(currentController, "Customers", StringComparison.OrdinalIgnoreCase)
+        || string.Equals(currentController, "CustomerPayments", StringComparison.OrdinalIgnoreCase);
 }
 
 <!DOCTYPE html>
@@ -161,6 +165,11 @@
                                 <i class="fa-solid fa-receipt"></i> Ventas
                             </a>
                         </li>
+                        <li>
+                            <a asp-controller="Quotes" asp-action="Index" class="@IsActive("Quotes")">
+                                <i class="fa-solid fa-file-lines"></i> Presupuestos
+                            </a>
+                        </li>
                     }
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.CashRegisters.View))
                     {
@@ -173,9 +182,31 @@
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Customers.View))
                     {
                         <li>
-                            <a asp-controller="Customers" asp-action="Index" class="@IsActive("Customers")">
-                                <i class="fa-solid fa-users"></i> Cuentas Corrientes
-                            </a>
+                            <details class="sidebar-dropdown" @(isCustomersSection ? "open" : "")>
+                                <summary>
+                                    <span style="display:flex;align-items:center;gap:0.65rem;">
+                                        <i class="fa-solid fa-users"></i> Clientes y Cobranzas
+                                    </span>
+                                    <i class="fa-solid fa-chevron-down gq-chevron"></i>
+                                </summary>
+                                <ul class="nav-links sidebar-sublinks">
+                                    <li>
+                                        <a asp-controller="Customers" asp-action="Index" class="@IsActive("Customers", "Index")">
+                                            <i class="fa-solid fa-address-book"></i> Clientes y Ctas. Ctes.
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a asp-controller="Customers" asp-action="AccountsReceivable" class="@IsActive("Customers", "AccountsReceivable")">
+                                            <i class="fa-solid fa-calendar-check"></i> Cuentas a Cobrar
+                                        </a>
+                                    </li>
+                                    <li>
+                                        <a asp-controller="CustomerPayments" asp-action="Index" class="@IsActive("CustomerPayments")">
+                                            <i class="fa-solid fa-hand-holding-dollar"></i> Recibos de Cobro
+                                        </a>
+                                    </li>
+                                </ul>
+                            </details>
                         </li>
                     }
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Promotions.View))
@@ -222,6 +253,11 @@
                                         <li>
                                             <a asp-controller="Purchases" asp-action="Index" class="@IsActive("Purchases")">
                                                 <i class="fa-solid fa-file-invoice"></i> Facturas de Compra
+                                            </a>
+                                        </li>
+                                        <li>
+                                            <a asp-controller="PurchaseOrders" asp-action="Index" class="@IsActive("PurchaseOrders")">
+                                                <i class="fa-solid fa-clipboard-list"></i> Órdenes de Compra
                                             </a>
                                         </li>
                                     }
@@ -322,6 +358,11 @@
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.ElectronicInvoices.View))
                     {
                         <li>
+                            <a asp-controller="TaxPosition" asp-action="Index" class="@IsActive("TaxPosition")">
+                                <i class="fa-solid fa-landmark"></i> Posición IVA y Libros
+                            </a>
+                        </li>
+                        <li>
                             <a asp-controller="ElectronicInvoices" asp-action="Spool" class="@IsActive("ElectronicInvoices", "Spool")">
                                 <i class="fa-solid fa-print"></i> Spool Fiscal ARCA
                             </a>
@@ -334,6 +375,11 @@
                     }
                     @if (User.IsInRole("Admin") || User.HasClaim("Permission", Permissions.Statistics.View))
                     {
+                        <li>
+                            <a asp-controller="CashFlow" asp-action="Index" class="@IsActive("CashFlow")">
+                                <i class="fa-solid fa-water"></i> Flujo de Caja
+                            </a>
+                        </li>
                         <li>
                             <a asp-controller="Statistics" asp-action="Index" class="@IsActive("Statistics")">
                                 <i class="fa-solid fa-chart-pie"></i> Estadísticas
@@ -349,6 +395,16 @@
                         <li>
                             <a asp-controller="Configuration" asp-action="Index" class="@IsActive("Configuration", "Index")">
                                 <i class="fa-solid fa-gears"></i> Ajustes Generales
+                            </a>
+                        </li>
+                        <li>
+                            <a asp-controller="Backups" asp-action="Index" class="@IsActive("Backups")">
+                                <i class="fa-solid fa-database"></i> Backups SQL
+                            </a>
+                        </li>
+                        <li>
+                            <a asp-controller="AuditLogs" asp-action="Index" class="@IsActive("AuditLogs")">
+                                <i class="fa-solid fa-clipboard-check"></i> Bitácora Auditoría
                             </a>
                         </li>
                         <li>
@@ -591,7 +647,18 @@
             { title: 'Sucursales', url: '/Branches/Index', icon: 'fa-store', group: 'Módulos' },
             { title: 'Caja Central', url: '/CentralCash/Index', icon: 'fa-vault', group: 'Módulos' },
             { title: 'Historial de Cajas', url: '/CashRegisters/Index', icon: 'fa-cash-register', group: 'Módulos' },
-            { title: 'Cuentas Corrientes (Clientes)', url: '/Customers/Index', icon: 'fa-users', group: 'Módulos' },
+            { title: 'Cuentas Corrientes (Clientes)', url: '/Customers/Index', icon: 'fa-users', group: 'Clientes' },
+            { title: 'Cuentas a Cobrar (Antigüedad)', url: '/Customers/AccountsReceivable', icon: 'fa-calendar-check', group: 'Clientes' },
+            { title: 'Recibos de Cobro a Clientes', url: '/CustomerPayments/Index', icon: 'fa-hand-holding-dollar', group: 'Clientes' },
+            { title: 'Registrar Cobro a Cliente', url: '/CustomerPayments/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Presupuestos y Cotizaciones', url: '/Quotes/Index', icon: 'fa-file-lines', group: 'Ventas' },
+            { title: 'Nuevo Presupuesto', url: '/Quotes/Create', icon: 'fa-plus', group: 'Acciones' },
+            { title: 'Órdenes de Compra (Pedidos)', url: '/PurchaseOrders/Index', icon: 'fa-clipboard-list', group: 'Compras' },
+            { title: 'Reposición Stock Bajo → Órdenes de Compra', url: '/PurchaseOrders/GenerateFromLowStock', icon: 'fa-wand-magic-sparkles', group: 'Compras' },
+            { title: 'Flujo de Caja Proyectado (Cash Flow)', url: '/CashFlow/Index', icon: 'fa-water', group: 'Finanzas' },
+            { title: 'Posición Mensual de IVA y Libros ARCA', url: '/TaxPosition/Index', icon: 'fa-landmark', group: 'Fiscal ARCA' },
+            { title: 'Backups Automáticos SQL Server', url: '/Backups/Index', icon: 'fa-database', group: 'Sistema' },
+            { title: 'Bitácora de Auditoría Operativa', url: '/AuditLogs/Index', icon: 'fa-clipboard-check', group: 'Sistema' },
             { title: 'Spool Fiscal ARCA', url: '/ElectronicInvoices/Spool', icon: 'fa-print', group: 'Fiscal ARCA' },
             { title: 'Auditoría ARCA', url: '/ElectronicInvoices/Audit', icon: 'fa-shield-halved', group: 'Fiscal ARCA' },
             { title: 'Configuración AFIP / ARCA', url: '/AfipSettings/Index', icon: 'fa-certificate', group: 'Fiscal ARCA' },

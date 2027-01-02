@@ -34,6 +34,8 @@ namespace GestionQ.Web.Models
 
         public int? RelatedPurchaseId { get; set; }
 
+        public int? PurchaseOrderId { get; set; }
+
         public bool CostsIncludeVat { get; set; } = false;
 
         public decimal NetAmount { get; set; } = 0;

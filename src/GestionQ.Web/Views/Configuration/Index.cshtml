@@ -18,6 +18,24 @@
         <div class="settings-card-desc">Configuración de base de datos SQL Server, identidad de la empresa, contacto y carga de logotipo.</div>
     </a>
 
+    <!-- Backups Automáticos SQL -->
+    <a asp-controller="Backups" asp-action="Index" class="settings-card">
+        <span class="settings-card-icon" style="color: #10b981;">
+            <i class="fa-solid fa-database"></i>
+        </span>
+        <div class="settings-card-title">Backups Automáticos SQL</div>
+        <div class="settings-card-desc">Respaldos programados comprimidos de SQL Server, retención local, descarga y copia opcional en FTP.</div>
+    </a>
+
+    <!-- Bitácora de Auditoría -->
+    <a asp-controller="AuditLogs" asp-action="Index" class="settings-card">
+        <span class="settings-card-icon" style="color: #f59e0b;">
+            <i class="fa-solid fa-clipboard-check"></i>
+        </span>
+        <div class="settings-card-title">Bitácora de Auditoría</div>
+        <div class="settings-card-desc">Historial trazable de anulaciones, ajustes de cuentas corrientes, cambios de precios y operaciones críticas.</div>
+    </a>
+
     <!-- Escáner Móvil -->
     <a href="javascript:void(0);" onclick="showMobileScannerQR()" class="settings-card">
         <span class="settings-card-icon" style="color: #10b981;">

@@ -1,0 +1,112 @@
+@model List<GestionQ.Web.Services.BackupFileInfo>
+@using GestionQ.Web.Services
+@{
+    ViewData["Title"] = "Backups Automáticos SQL Server";
+    var settings = ViewBag.Settings as BackupSettingsModel ?? new BackupSettingsModel();
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">Backups Automáticos de Base de Datos</h1>
+        <span style="font-size: 0.83rem; color: var(--text-muted);">
+            Respaldos comprimidos (.zip) de SQL Server con programación diaria, retención local y subida opcional a FTP.
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <form asp-action="CreateBackup" method="post" style="display:inline;">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn-primary" style="background:#10b981;">
+                <i class="fa-solid fa-database"></i> Crear Backup Ahora
+            </button>
+        </form>
+        <a asp-controller="Configuration" asp-action="Index" class="btn-secondary">Ajustes</a>
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(settings.LastStatus))
+{
+    bool isErr = settings.LastStatus.StartsWith("ERROR");
+    <div class="gq-alert-banner @(isErr ? "gq-alert-danger" : "gq-alert-info")" style="@(!isErr ? "background:rgba(16,185,129,0.08); border-color:rgba(16,185,129,0.35);" : "")">
+        <div>
+            <i class="fa-solid @(isErr ? "fa-circle-exclamation" : "fa-circle-check")" style="color:@(isErr ? "#ef4444" : "#10b981");"></i>
+            <strong>Última ejecución (@(settings.LastRunUtc ?? "-")):</strong> @settings.LastStatus
+        </div>
+    </div>
+}
+
+<div style="display:grid; grid-template-columns: minmax(300px, 1fr) minmax(0, 1.6fr); gap: 1.25rem; align-items: start;">
+    <!-- Programación -->
+    <div class="glass-panel">
+        <h3 style="font-size:0.95rem; color:var(--accent); margin-bottom:1rem;"><i class="fa-solid fa-clock"></i> Programación Automática</h3>
+        <form asp-action="SaveSchedule" method="post">
+            @Html.AntiForgeryToken()
+            <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.9rem; margin-bottom:1rem;">
+                <input type="checkbox" name="AutoEnabled" value="true" @(settings.AutoEnabled ? "checked" : "") />
+                <span><strong>Habilitar Backup Automático Diario</strong></span>
+            </label>
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.75rem;">
+                <div class="form-group">
+                    <label>Hora de ejecución (0-23 hs)</label>
+                    <input type="number" name="ScheduleHour" min="0" max="23" value="@settings.ScheduleHour" class="form-control" />
+                </div>
+                <div class="form-group">
+                    <label>Retención (días)</label>
+                    <input type="number" name="RetentionDays" min="1" max="180" value="@settings.RetentionDays" class="form-control" />
+                </div>
+            </div>
+            <div class="form-group">
+                <label>Carpeta Local de Backups</label>
+                <input type="text" name="BackupFolder" value="@settings.BackupFolder" class="form-control" style="font-family:ui-monospace,monospace; font-size:0.82rem;" />
+            </div>
+            <label style="display:flex; align-items:center; gap:0.5rem; cursor:pointer; font-size:0.86rem; margin-bottom:1rem;">
+                <input type="checkbox" name="UploadToFtp" value="true" @(settings.UploadToFtp ? "checked" : "") />
+                <span>Subir copia automáticamente al FTP configurado</span>
+            </label>
+            <button type="submit" class="btn-primary" style="width:100%;"><i class="fa-solid fa-save"></i> Guardar Programación</button>
+        </form>
+    </div>
+
+    <!-- Historial de Archivos -->
+    <div class="glass-panel">
+        <h3 style="font-size:0.95rem; color:var(--accent); margin-bottom:1rem;"><i class="fa-solid fa-box-archive"></i> Backups Disponibles (@Model.Count)</h3>
+        @if (!Model.Any())
+        {
+            <div style="text-align:center; padding:2rem; color:var(--text-muted);">
+                Todavía no hay archivos de backup en la carpeta local. Presioná <strong>"Crear Backup Ahora"</strong> para generar el primero.
+            </div>
+        }
+        else
+        {
+            <div class="gq-table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Archivo</th>
+                            <th>Fecha Creación</th>
+                            <th style="text-align:right;">Tamaño</th>
+                            <th style="text-align:right;">Acciones</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var f in Model)
+                        {
+                            <tr>
+                                <td style="font-family:ui-monospace,monospace; font-weight:600; font-size:0.84rem;">@f.FileName</td>
+                                <td>@f.CreatedAt.ToString("dd/MM/yyyy HH:mm")</td>
+                                <td style="text-align:right;">@f.SizeFormatted</td>
+                                <td style="text-align:right; white-space:nowrap;">
+                                    <a asp-action="Download" asp-route-fileName="@f.FileName" class="btn-secondary btn-sm"><i class="fa-solid fa-download"></i> Descargar</a>
+                                    <form asp-action="Delete" method="post" style="display:inline;" data-confirm="¿Eliminar permanentemente el backup @f.FileName?">
+                                        @Html.AntiForgeryToken()
+                                        <input type="hidden" name="fileName" value="@f.FileName" />
+                                        <button type="submit" class="btn-danger btn-sm"><i class="fa-solid fa-trash"></i></button>
+                                    </form>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </div>
+</div>
