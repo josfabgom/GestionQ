@@ -177,16 +177,22 @@
         async function showMobileScannerQR() {
             try {
                 Swal.fire({
-                    title: 'Generando Túnel...',
-                    text: 'Obteniendo enlace seguro de internet...',
+                    title: 'Conectando Túnel Cloudflare...',
+                    text: 'Obteniendo enlace HTTPS seguro y exclusivo para este servidor...',
                     allowOutsideClick: false,
                     didOpen: () => {
                         Swal.showLoading();
                     }
                 });
 
-                const res = await fetch('/api/tunnel/url');
-                const data = await res.json();
+                let data = null;
+                for (let attempt = 0; attempt < 8; attempt++) {
+                    const res = await fetch('/api/tunnel/url');
+                    data = await res.json();
+                    if (data.status === 'ready' && data.url) break;
+                    if (data.status === 'error') break;
+                    await new Promise(r => setTimeout(r, 1500));
+                }
                 renderScannerQrModal(data);
             } catch (err) {
                 Swal.fire('Error', 'No se pudo generar el túnel: ' + err.message, 'error');
@@ -195,6 +201,7 @@
 
         function renderScannerQrModal(data) {
             const token = data.token || '';
+            const provider = data.provider || 'Cloudflare Tunnel';
             let baseUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '');
             let isSecure = false;
 
@@ -205,19 +212,22 @@
             const targetUrl = `${baseUrl}/Mobile/Scanner?token=${encodeURIComponent(token)}`;
 
             Swal.fire({
-                title: 'Conectar Escáner Móvil (Seguro)',
+                title: 'Conectar Escáner Móvil',
                 html: `
-                    <p style="margin-bottom: 12px;">Escaneá este código QR con tu celular para vincularlo con acceso protegido:</p>
-                    <div id="qrcode" style="display:flex; justify-content:center; margin: 16px auto; background: white; padding: 14px; border-radius: 10px; width: fit-content;"></div>
+                    <p style="margin-bottom: 10px;">Escaneá este QR con tu celular (<strong>${provider}</strong> · acceso directo sin pantallas intermedias):</p>
+                    <div id="qrcode" style="display:flex; justify-content:center; margin: 14px auto; background: white; padding: 14px; border-radius: 10px; width: fit-content;"></div>
                     <div style="background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.35); border-radius: 8px; padding: 10px; margin: 10px 0;">
                         <div style="font-size: 0.78rem; color: var(--text-muted);">Código de vinculación manual:</div>
                         <div style="font-size: 1.35rem; font-weight: 800; letter-spacing: 0.16em; font-family: monospace; color: #818cf8;">${token}</div>
                     </div>
                     <p style="font-size: 0.82em; color: var(--text-muted); word-break: break-all;">URL: <b style="color: ${isSecure ? '#10b981' : '#f59e0b'};">${targetUrl}</b></p>
-                    ${!isSecure ? '<p style="color: #ef4444; font-size: 0.78em; margin-top: 6px;">⚠️ Túnel HTTPS no activo. Usando IP local (la cámara móvil requiere HTTPS).</p>' : ''}
-                    <div style="margin-top: 12px;">
+                    ${!isSecure ? `<p style="color: #ef4444; font-size: 0.78em; margin-top: 6px;">⚠️ Túnel HTTPS aún iniciando o sin internet${data.error ? ': ' + data.error : ''}. Usando IP local.</p>` : ''}
+                    <div style="margin-top: 12px; display:flex; gap:0.5rem; justify-content:center; flex-wrap:wrap;">
+                        <button type="button" onclick="restartMobileTunnel()" class="btn-secondary btn-sm" style="font-size:0.78rem;">
+                            <i class="fa-solid fa-arrows-rotate"></i> Reiniciar Túnel
+                        </button>
                         <button type="button" onclick="regenerateMobileToken()" class="btn-secondary btn-sm" style="font-size:0.78rem;">
-                            <i class="fa-solid fa-rotate"></i> Regenerar Código (Revocar celulares anteriores)
+                            <i class="fa-solid fa-key"></i> Regenerar Código
                         </button>
                     </div>
                 `,
@@ -248,6 +258,15 @@
                     }
                 }
             });
+        }
+
+        async function restartMobileTunnel() {
+            try {
+                await fetch('/api/tunnel/restart', { method: 'POST' });
+                showMobileScannerQR();
+            } catch (e) {
+                Swal.fire('Error', e.message, 'error');
+            }
         }
 
         async function regenerateMobileToken() {

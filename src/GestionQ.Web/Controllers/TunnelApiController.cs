@@ -2,10 +2,10 @@ using System;
 using System.Threading.Tasks;
 using GestionQ.Domain.Entities;
 using GestionQ.Infrastructure.Data;
+using GestionQ.Web.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
 
 namespace GestionQ.Web.Controllers
 {
@@ -14,13 +14,13 @@ namespace GestionQ.Web.Controllers
     [Route("api/tunnel")]
     public class TunnelApiController : ControllerBase
     {
-        private readonly IConfiguration _configuration;
         private readonly ApplicationDbContext _context;
+        private readonly ITunnelStateService _tunnelState;
 
-        public TunnelApiController(IConfiguration configuration, ApplicationDbContext context)
+        public TunnelApiController(ApplicationDbContext context, ITunnelStateService tunnelState)
         {
-            _configuration = configuration;
             _context = context;
+            _tunnelState = tunnelState;
         }
 
         private async Task<string> GetOrCreateScannerTokenAsync()
@@ -54,7 +54,6 @@ namespace GestionQ.Web.Controllers
 
         private static string GenerateShortToken()
         {
-            // Código legible de 8 caracteres sin caracteres ambiguos (O/0, I/1)
             const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
             Span<byte> bytes = stackalloc byte[8];
             System.Security.Cryptography.RandomNumberGenerator.Fill(bytes);
@@ -70,13 +69,29 @@ namespace GestionQ.Web.Controllers
         public async Task<IActionResult> GetUrl()
         {
             string token = await GetOrCreateScannerTokenAsync();
-            var domain = _configuration["Ngrok:Domain"];
-            if (string.IsNullOrWhiteSpace(domain))
+            return Ok(new
             {
-                return Ok(new { url = "", status = "waiting", token });
-            }
+                url = _tunnelState.CurrentUrl,
+                status = _tunnelState.Status, // "starting", "ready", "error"
+                provider = _tunnelState.Provider,
+                error = _tunnelState.LastError,
+                token
+            });
+        }
 
-            return Ok(new { url = $"https://{domain}", status = "ready", token });
+        [HttpPost("restart")]
+        public async Task<IActionResult> RestartTunnel()
+        {
+            await _tunnelState.RestartAsync();
+            string token = await GetOrCreateScannerTokenAsync();
+            return Ok(new
+            {
+                success = true,
+                url = _tunnelState.CurrentUrl,
+                status = _tunnelState.Status,
+                provider = _tunnelState.Provider,
+                token
+            });
         }
 
         [HttpPost("regenerate-token")]
@@ -101,10 +116,15 @@ namespace GestionQ.Web.Controllers
             }
 
             await _context.SaveChangesAsync();
-            var domain = _configuration["Ngrok:Domain"];
-            string url = string.IsNullOrWhiteSpace(domain) ? "" : $"https://{domain}";
 
-            return Ok(new { success = true, token = newToken, url, status = string.IsNullOrWhiteSpace(url) ? "waiting" : "ready" });
+            return Ok(new
+            {
+                success = true,
+                token = newToken,
+                url = _tunnelState.CurrentUrl,
+                status = _tunnelState.Status,
+                provider = _tunnelState.Provider
+            });
         }
     }
 }

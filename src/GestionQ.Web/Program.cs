@@ -43,7 +43,9 @@ builder.Services.AddScoped<ITransferRemitoPdfGenerator, TransferRemitoPdfGenerat
 builder.Services.AddScoped<ICloudStorageService, FtpStorageService>();
 builder.Services.AddScoped<GestionQ.Web.Services.IArcaAutomationService, GestionQ.Web.Services.ArcaAutomationService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.DatabaseInitializationService>();
-builder.Services.AddHostedService<GestionQ.Web.Services.NgrokTunnelService>();
+builder.Services.AddSingleton<GestionQ.Web.Services.CloudflareTunnelService>();
+builder.Services.AddSingleton<GestionQ.Web.Services.ITunnelStateService>(sp => sp.GetRequiredService<GestionQ.Web.Services.CloudflareTunnelService>());
+builder.Services.AddHostedService(sp => sp.GetRequiredService<GestionQ.Web.Services.CloudflareTunnelService>());
 builder.Services.AddHostedService<GestionQ.Web.Services.StatsSyncService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.ArcaRetryBackgroundService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.AutoBackupBackgroundService>();
@@ -111,6 +113,11 @@ app.UseRequestLocalization(new RequestLocalizationOptions
     SupportedUICultures = new List<System.Globalization.CultureInfo> { cultureInfo }
 });
 
+app.UseForwardedHeaders(new Microsoft.AspNetCore.Builder.ForwardedHeadersOptions
+{
+    ForwardedHeaders = Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedFor |
+                       Microsoft.AspNetCore.HttpOverrides.ForwardedHeaders.XForwardedProto
+});
 app.UseResponseCompression();
 app.UseHttpsRedirection();
 app.UseRouting();
