@@ -20,13 +20,16 @@ namespace GestionQ.Web.Services
     {
         private readonly IServiceScopeFactory _scopeFactory;
         private readonly ILogger<ArcaRetryBackgroundService> _logger;
+        private readonly ISupportIncidentQueue _supportQueue;
 
         public ArcaRetryBackgroundService(
             IServiceScopeFactory scopeFactory,
-            ILogger<ArcaRetryBackgroundService> logger)
+            ILogger<ArcaRetryBackgroundService> logger,
+            ISupportIncidentQueue supportQueue)
         {
             _scopeFactory = scopeFactory;
             _logger = logger;
+            _supportQueue = supportQueue;
         }
 
         protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -48,6 +51,16 @@ namespace GestionQ.Web.Services
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error en ciclo de ArcaRetryBackgroundService");
+                    _supportQueue.Enqueue(new SupportReportEnvelope
+                    {
+                        Type = "BackgroundError",
+                        SuggestedSeverity = "High",
+                        Module = "ARCA",
+                        Title = $"Error en worker ARCA: {ex.Message}",
+                        RawError = ex.ToString(),
+                        RouteUrl = "BackgroundService/ArcaRetry",
+                        UserName = "Sistema"
+                    });
                 }
 
                 try { await Task.Delay(TimeSpan.FromMinutes(3), stoppingToken); }
@@ -64,8 +77,22 @@ namespace GestionQ.Web.Services
 
             // Solo operar si hay certificado ARCA configurado
             var certStatus = await invoicing.GetCertificateStatusAsync();
-            if (!certStatus.IsConfigured || certStatus.IsExpired)
+            if (!certStatus.IsConfigured)
             {
+                return;
+            }
+            if (certStatus.IsExpired)
+            {
+                _supportQueue.Enqueue(new SupportReportEnvelope
+                {
+                    Type = "BackgroundError",
+                    SuggestedSeverity = "Critical",
+                    Module = "ARCA",
+                    Title = $"Certificado ARCA/AFIP vencido ({certStatus.ExpiresAt:dd/MM/yyyy})",
+                    RawError = $"El certificado digital ARCA venció el {certStatus.ExpiresAt:dd/MM/yyyy}. La facturación electrónica automática se encuentra detenida.",
+                    RouteUrl = "BackgroundService/ArcaRetry",
+                    UserName = "Sistema"
+                });
                 return;
             }
 
@@ -121,6 +148,16 @@ namespace GestionQ.Web.Services
                     else
                     {
                         _logger.LogWarning("Worker ARCA no pudo autorizar venta #{SaleId}: {Msg}", saleId, res.Message);
+                        _supportQueue.Enqueue(new SupportReportEnvelope
+                        {
+                            Type = "BackgroundError",
+                            SuggestedSeverity = "High",
+                            Module = "ARCA",
+                            Title = $"ARCA rechazó autorización automática de venta #{saleId}",
+                            RawError = $"Venta #{saleId}: {res.Message}",
+                            RouteUrl = "BackgroundService/ArcaRetry",
+                            UserName = "Sistema"
+                        });
                     }
                     await Task.Delay(500, ct);
                 }

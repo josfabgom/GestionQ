@@ -8,6 +8,7 @@
 @inject Microsoft.Extensions.Configuration.IConfiguration Configuration
 @using GestionQ.Licensing
 @inject GestionQ.Web.Services.IBranchContextService BranchContext
+@inject GestionQ.Web.Services.ISupportSettingsService SupportSettingsService
 @{
     string vencimiento = "Sin licencia";
     string licKey = Configuration["LicenseKey"] ?? "";
@@ -63,6 +64,14 @@
     bool isArcaSection = string.Equals(currentController, "TaxPosition", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "ElectronicInvoices", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "AfipSettings", StringComparison.OrdinalIgnoreCase);
+
+    bool showSupportButton = true;
+    try
+    {
+        var supCfg = await SupportSettingsService.GetSettingsAsync();
+        showSupportButton = supCfg.Enabled && supCfg.ClientButtonEnabled;
+    }
+    catch { }
 
     bool isOperacionSection = string.Equals(currentController, "Sales", StringComparison.OrdinalIgnoreCase)
         || string.Equals(currentController, "Quotes", StringComparison.OrdinalIgnoreCase)
@@ -453,7 +462,8 @@
                 {
                     var isConfigSection = string.Equals(currentController, "Configuration", StringComparison.OrdinalIgnoreCase)
                         || string.Equals(currentController, "Backups", StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(currentController, "AuditLogs", StringComparison.OrdinalIgnoreCase);
+                        || string.Equals(currentController, "AuditLogs", StringComparison.OrdinalIgnoreCase)
+                        || string.Equals(currentController, "Support", StringComparison.OrdinalIgnoreCase);
                     <div class="nav-section-label">Sistema</div>
                     <ul class="nav-links">
                         <li>
@@ -518,6 +528,13 @@
                                 }
                             </select>
                         </form>
+                    }
+
+                    @if (showSupportButton)
+                    {
+                        <button type="button" class="gq-icon-btn" onclick="openSupportModal()" title="Reportar un problema o enviar pedido a Soporte Técnico" style="color: #22c55e;">
+                            <i class="fa-solid fa-headset"></i>
+                        </button>
                     }
 
                     <button type="button" class="gq-icon-btn" id="themeModeToggle" onclick="toggleThemeMode()" title="Cambiar modo Claro / Oscuro">
@@ -598,6 +615,58 @@
                 <div class="gq-cmd-results" id="cmdResults"></div>
             </div>
         </div>
+
+        @if (showSupportButton)
+        {
+            <!-- Modal Reporte / Pedido a Soporte Técnico -->
+            <div id="gqSupportModal" style="display:none; position:fixed; inset:0; background:rgba(0,0,0,0.72); backdrop-filter:blur(6px); z-index:1100; align-items:center; justify-content:center; padding:1rem;"
+                 onclick="if(event.target===this) closeSupportModal()">
+                <div class="glass-panel" style="max-width:520px; width:100%; padding:1.4rem; border:1px solid var(--border-strong);">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.85rem;">
+                        <div>
+                            <h3 style="margin:0; font-size:1.1rem;"><i class="fa-solid fa-headset" style="color:#22c55e;"></i> Contactar a Soporte Técnico</h3>
+                            <small style="color:var(--text-muted);">Tu reporte se envía automáticamente con los datos de esta pantalla.</small>
+                        </div>
+                        <button type="button" onclick="closeSupportModal()" style="background:none; border:none; color:var(--text-muted); font-size:1.3rem; cursor:pointer;">&times;</button>
+                    </div>
+
+                    <form id="gqSupportForm" onsubmit="submitSupportRequest(event)">
+                        @Html.AntiForgeryToken()
+                        <div class="form-group">
+                            <label class="control-label">Tipo de aviso</label>
+                            <select name="requestType" id="gqSupType" class="form-control">
+                                <option value="ClientError">Reportar un error o problema</option>
+                                <option value="ClientRequest">Consulta operativa / ayuda</option>
+                                <option value="FeatureRequest">Pedir una mejora o cambio</option>
+                            </select>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="control-label">Contanos qué pasó o qué necesitás</label>
+                            <textarea name="message" id="gqSupMessage" rows="4" class="form-control" data-no-uppercase="true" required
+                                      placeholder="Ej: Al intentar facturar una venta me salió error de conexión, o necesito agregar un nuevo reporte..."></textarea>
+                        </div>
+
+                        <div class="form-group">
+                            <label class="control-label">Captura de pantalla (opcional — podés pegar con Ctrl+V)</label>
+                            <input type="file" name="screenshot" id="gqSupFile" class="form-control" accept="image/*" />
+                            <input type="hidden" name="screenshotBase64" id="gqSupBase64" />
+                            <div id="gqSupPreview" style="display:none; margin-top:0.5rem; position:relative;">
+                                <img id="gqSupPreviewImg" src="" style="max-height:130px; border-radius:8px; border:1px solid var(--border);" />
+                                <button type="button" onclick="clearSupportScreenshot()" class="btn-secondary btn-sm" style="margin-left:0.5rem;">Quitar</button>
+                            </div>
+                        </div>
+
+                        <div style="display:flex; justify-content:flex-end; gap:0.65rem; margin-top:1rem;">
+                            <button type="button" class="btn-secondary" onclick="closeSupportModal()">Cancelar</button>
+                            <button type="submit" id="gqSupSubmitBtn" class="btn-primary">
+                                <i class="fa-solid fa-paper-plane"></i> Enviar a Soporte
+                            </button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        }
     }
     else
     {
@@ -763,6 +832,8 @@
             { title: 'Backups Automáticos SQL Server', url: '/Backups/Index', icon: 'fa-database', group: 'Sistema' },
             { title: 'Bitácora de Auditoría Operativa', url: '/AuditLogs/Index', icon: 'fa-clipboard-check', group: 'Sistema' },
             { title: 'Celulares Conectados (Escáner Móvil)', url: '/Mobile/Devices', icon: 'fa-mobile-screen-button', group: 'Sistema' },
+            { title: 'Agente IA de Soporte Técnico', url: '/Support/Incidents', icon: 'fa-robot', group: 'Sistema' },
+            { title: 'Configurar Agente IA (Gemini + Telegram)', url: '/Support/Settings', icon: 'fa-sliders', group: 'Sistema' },
             { title: 'Spool Fiscal ARCA', url: '/ElectronicInvoices/Spool', icon: 'fa-print', group: 'Fiscal ARCA' },
             { title: 'Auditoría ARCA', url: '/ElectronicInvoices/Audit', icon: 'fa-shield-halved', group: 'Fiscal ARCA' },
             { title: 'Configuración AFIP / ARCA', url: '/AfipSettings/Index', icon: 'fa-certificate', group: 'Fiscal ARCA' },
@@ -912,11 +983,92 @@
                 }
             }
         });
+
+        // Modal de Soporte Técnico
+        function openSupportModal() {
+            const modal = document.getElementById('gqSupportModal');
+            if (!modal) return;
+            modal.style.display = 'flex';
+            setTimeout(() => document.getElementById('gqSupMessage')?.focus(), 40);
+        }
+
+        function closeSupportModal() {
+            const modal = document.getElementById('gqSupportModal');
+            if (modal) modal.style.display = 'none';
+        }
+
+        function clearSupportScreenshot() {
+            const f = document.getElementById('gqSupFile');
+            const b = document.getElementById('gqSupBase64');
+            const p = document.getElementById('gqSupPreview');
+            if (f) f.value = '';
+            if (b) b.value = '';
+            if (p) p.style.display = 'none';
+        }
+
+        document.addEventListener('paste', function (e) {
+            const modal = document.getElementById('gqSupportModal');
+            if (!modal || modal.style.display !== 'flex') return;
+            const items = e.clipboardData?.items;
+            if (!items) return;
+            for (const item of items) {
+                if (item.type && item.type.startsWith('image/')) {
+                    const blob = item.getAsFile();
+                    if (!blob) continue;
+                    const reader = new FileReader();
+                    reader.onload = function (ev) {
+                        const dataUrl = ev.target.result;
+                        document.getElementById('gqSupBase64').value = dataUrl;
+                        document.getElementById('gqSupPreviewImg').src = dataUrl;
+                        document.getElementById('gqSupPreview').style.display = 'flex';
+                    };
+                    reader.readAsDataURL(blob);
+                    break;
+                }
+            }
+        });
+
+        async function submitSupportRequest(e) {
+            e.preventDefault();
+            const form = document.getElementById('gqSupportForm');
+            const btn = document.getElementById('gqSupSubmitBtn');
+            const msg = (document.getElementById('gqSupMessage')?.value || '').trim();
+            if (msg.length < 5) {
+                showToast('Contanos brevemente qué pasó o qué necesitás.', 'error');
+                return;
+            }
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Enviando...';
+            try {
+                const fd = new FormData(form);
+                fd.append('currentUrl', window.location.pathname + window.location.search);
+                const res = await fetch('/Support/ReportClientIssue', { method: 'POST', body: fd });
+                const data = await res.json();
+                if (res.ok && data.success) {
+                    showToast(data.message || 'Reporte enviado a Soporte Técnico.', 'success');
+                    form.reset();
+                    clearSupportScreenshot();
+                    closeSupportModal();
+                } else {
+                    showToast(data.message || 'No se pudo enviar el reporte.', 'error');
+                }
+            } catch {
+                showToast('Error de conexión al enviar el reporte.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
     </script>
 
     @if (TempData["Success"] != null)
     {
         <script>showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(TempData["Success"]?.ToString())), 'success');</script>
+    }
+    @if (TempData["Warning"] != null)
+    {
+        <script>showToast(@Html.Raw(System.Text.Json.JsonSerializer.Serialize(TempData["Warning"]?.ToString())), 'info');</script>
     }
     @if (TempData["Message"] != null)
     {

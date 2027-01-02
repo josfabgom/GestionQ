@@ -59,6 +59,7 @@ namespace GestionQ.Infrastructure.Data
         public DbSet<QuoteItem> QuoteItems { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
         public DbSet<MobileDevice> MobileDevices { get; set; }
+        public DbSet<SupportIncident> SupportIncidents { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -490,6 +491,16 @@ namespace GestionQ.Infrastructure.Data
                 .WithMany()
                 .HasForeignKey(d => d.BranchId)
                 .OnDelete(DeleteBehavior.SetNull);
+
+            // Agente IA de Soporte Técnico
+            modelBuilder.Entity<SupportIncident>()
+                .HasIndex(s => s.FingerprintHash);
+
+            modelBuilder.Entity<SupportIncident>()
+                .HasIndex(s => s.Status);
+
+            modelBuilder.Entity<SupportIncident>()
+                .HasIndex(s => s.CreatedAt);
         }
 
         public override int SaveChanges()

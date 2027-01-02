@@ -1,0 +1,295 @@
+@model List<GestionQ.Domain.Entities.SupportIncident>
+@using GestionQ.Web.Services
+@{
+    ViewData["Title"] = "Agente IA de Soporte Técnico";
+    var settings = ViewBag.Settings as SupportAgentSettings ?? new SupportAgentSettings();
+    var statusFilter = ViewBag.StatusFilter as string ?? "All";
+    var severityFilter = ViewBag.SeverityFilter as string ?? "All";
+    var typeFilter = ViewBag.TypeFilter as string ?? "All";
+    var waLinks = ViewBag.ManualWhatsAppLinks as Dictionary<int, string> ?? new Dictionary<int, string>();
+    int currentPage = ViewBag.CurrentPage ?? 1;
+    int totalPages = ViewBag.TotalPages ?? 1;
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">
+            <i class="fa-solid fa-robot" style="color:#22c55e;"></i> Agente IA de Soporte Técnico
+        </h1>
+        <span style="font-size: 0.84rem; color: var(--text-muted);">
+            Triage automático con Gemini AI y alertas por Telegram / WhatsApp para el equipo de soporte
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <form asp-action="SendTestIncident" method="post" style="margin:0;">
+            @Html.AntiForgeryToken()
+            <button type="submit" class="btn-secondary" title="Simular un error y verificar análisis Gemini + alerta">
+                <i class="fa-solid fa-flask"></i> Simular Incidente
+            </button>
+        </form>
+        <a asp-action="Settings" class="btn-primary">
+            <i class="fa-solid fa-sliders"></i> Configurar Gemini y Telegram
+        </a>
+        <a asp-controller="Configuration" asp-action="Index" class="btn-back">
+            <i class="fa-solid fa-arrow-left"></i> Ajustes
+        </a>
+    </div>
+</div>
+
+@if (!settings.HasGeminiKey || !settings.IsWhatsAppConfigured)
+{
+    <div class="gq-alert-banner gq-alert-warning" style="margin-bottom: 1.25rem;">
+        <div style="display:flex; align-items:center; gap:0.65rem;">
+            <i class="fa-solid fa-triangle-exclamation" style="color:#f59e0b; font-size:1.1rem;"></i>
+            <div>
+                <strong>Configuración incompleta:</strong>
+                @if (!settings.HasGeminiKey) { <span>Falta cargar la <strong>Gemini API Key</strong> (se usará análisis local de respaldo). </span> }
+                @if (!settings.IsWhatsAppConfigured) { <span>Falta configurar el canal de alertas (<strong>Telegram</strong> / WhatsApp).</span> }
+            </div>
+        </div>
+        <a asp-action="Settings" class="btn-primary btn-sm">Configurar ahora</a>
+    </div>
+}
+
+<!-- KPIs -->
+<div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem; margin-bottom: 1.25rem;">
+    <div class="glass-panel" style="padding: 1rem 1.2rem;">
+        <div style="font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; font-weight: 700;">Incidentes Abiertos</div>
+        <div style="font-size: 1.75rem; font-weight: 800; margin-top: 0.2rem;">@(ViewBag.OpenCount ?? 0)</div>
+        <div style="font-size: 0.76rem; color: var(--text-muted);">Nuevos o en revisión</div>
+    </div>
+    <div class="glass-panel" style="padding: 1rem 1.2rem;">
+        <div style="font-size: 0.78rem; color: #ef4444; text-transform: uppercase; font-weight: 700;">Críticos Pendientes</div>
+        <div style="font-size: 1.75rem; font-weight: 800; color: #ef4444; margin-top: 0.2rem;">@(ViewBag.CriticalOpenCount ?? 0)</div>
+        <div style="font-size: 0.76rem; color: var(--text-muted);">Requieren atención inmediata</div>
+    </div>
+    <div class="glass-panel" style="padding: 1rem 1.2rem;">
+        <div style="font-size: 0.78rem; color: #38bdf8; text-transform: uppercase; font-weight: 700;">Pedidos de Clientes</div>
+        <div style="font-size: 1.75rem; font-weight: 800; color: #38bdf8; margin-top: 0.2rem;">@(ViewBag.ClientRequestsCount ?? 0)</div>
+        <div style="font-size: 0.76rem; color: var(--text-muted);">Reportes, dudas y mejoras</div>
+    </div>
+    <div class="glass-panel" style="padding: 1rem 1.2rem;">
+        <div style="font-size: 0.78rem; color: #22c55e; text-transform: uppercase; font-weight: 700;">Alertas Enviadas Hoy</div>
+        <div style="font-size: 1.75rem; font-weight: 800; color: #22c55e; margin-top: 0.2rem;">@(ViewBag.SentTodayCount ?? 0)</div>
+        <div style="font-size: 0.76rem; color: var(--text-muted);">
+            @(settings.Enabled ? $"Activo · {settings.WhatsAppProvider}" : "Agente pausado")
+        </div>
+    </div>
+</div>
+
+<!-- Filtros -->
+<div class="glass-panel" style="padding: 1rem 1.2rem; margin-bottom: 1.25rem;">
+    <form method="get" style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:end;">
+        <div>
+            <label class="control-label" style="font-size:0.78rem;">Estado</label>
+            <select name="status" class="form-control" style="min-width:150px;">
+                <option value="All" selected="@(statusFilter == "All")">Todos</option>
+                <option value="New" selected="@(statusFilter == "New")">Nuevos</option>
+                <option value="InProgress" selected="@(statusFilter == "InProgress")">En revisión</option>
+                <option value="Resolved" selected="@(statusFilter == "Resolved")">Resueltos</option>
+                <option value="Ignored" selected="@(statusFilter == "Ignored")">Ignorados</option>
+            </select>
+        </div>
+        <div>
+            <label class="control-label" style="font-size:0.78rem;">Severidad</label>
+            <select name="severity" class="form-control" style="min-width:140px;">
+                <option value="All" selected="@(severityFilter == "All")">Todas</option>
+                <option value="Critical" selected="@(severityFilter == "Critical")">Crítico</option>
+                <option value="High" selected="@(severityFilter == "High")">Alto</option>
+                <option value="Medium" selected="@(severityFilter == "Medium")">Medio</option>
+                <option value="Low" selected="@(severityFilter == "Low")">Bajo</option>
+            </select>
+        </div>
+        <div>
+            <label class="control-label" style="font-size:0.78rem;">Origen</label>
+            <select name="type" class="form-control" style="min-width:180px;">
+                <option value="All" selected="@(typeFilter == "All")">Todos</option>
+                <option value="AutoError" selected="@(typeFilter == "AutoError")">Error Automático Web</option>
+                <option value="BackgroundError" selected="@(typeFilter == "BackgroundError")">Fallo Worker (ARCA/Backup)</option>
+                <option value="ClientError" selected="@(typeFilter == "ClientError")">Error Reportado Cliente</option>
+                <option value="ClientRequest" selected="@(typeFilter == "ClientRequest")">Consulta Cliente</option>
+                <option value="FeatureRequest" selected="@(typeFilter == "FeatureRequest")">Pedido de Mejora</option>
+            </select>
+        </div>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-filter"></i> Filtrar</button>
+        <a asp-action="Incidents" class="btn-secondary">Limpiar</a>
+    </form>
+</div>
+
+<!-- Lista de Incidentes -->
+@if (!Model.Any())
+{
+    <div class="glass-panel" style="padding: 2.5rem; text-align: center;">
+        <i class="fa-solid fa-shield-heart" style="font-size: 2.5rem; color: #22c55e; margin-bottom: 0.75rem;"></i>
+        <h3 style="margin: 0 0 0.4rem;">Sin incidentes registrados</h3>
+        <p style="color: var(--text-muted); margin: 0;">El agente está atento a errores automáticos y pedidos enviados desde el botón de Soporte.</p>
+    </div>
+}
+else
+{
+    <div style="display:flex; flex-direction:column; gap:1rem;">
+        @foreach (var item in Model)
+        {
+            var sevColor = item.Severity switch
+            {
+                "Critical" => "#ef4444",
+                "High" => "#f97316",
+                "Medium" => "#f59e0b",
+                _ => "#38bdf8"
+            };
+            var statusBadge = item.Status switch
+            {
+                "Resolved" => ("#10b981", "Resuelto"),
+                "InProgress" => ("#3b82f6", "En revisión"),
+                "Ignored" => ("#64748b", "Ignorado"),
+                _ => ("#ef4444", "Nuevo")
+            };
+            var typeLabel = item.Type switch
+            {
+                "AutoError" => "Error Automático",
+                "BackgroundError" => "Proceso Fondo",
+                "ClientError" => "Error Cliente",
+                "ClientRequest" => "Consulta Cliente",
+                "FeatureRequest" => "Pedido Mejora",
+                _ => item.Type
+            };
+            string waUrl = waLinks.TryGetValue(item.Id, out var u) ? u : "#";
+
+            <div class="glass-panel" style="padding: 1.15rem 1.35rem; border-left: 4px solid @sevColor;">
+                <div style="display:flex; flex-wrap:wrap; justify-content:space-between; gap:0.75rem; align-items:flex-start;">
+                    <div style="flex:1; min-width:260px;">
+                        <div style="display:flex; flex-wrap:wrap; gap:0.45rem; align-items:center; margin-bottom:0.4rem;">
+                            <span style="font-weight:800; font-family:monospace; color:var(--text-muted);">#@item.Id.ToString("D4")</span>
+                            <span style="background:@(sevColor)22; color:@sevColor; border:1px solid @(sevColor)55; padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:700;">@item.Severity.ToUpperInvariant()</span>
+                            <span style="background:@(statusBadge.Item1)22; color:@statusBadge.Item1; padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:700;">@statusBadge.Item2</span>
+                            <span style="background:rgba(148,163,184,0.16); padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:600;">@typeLabel</span>
+                            <span style="background:rgba(99,102,241,0.16); color:var(--accent); padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:700;">@item.Module</span>
+                            @if (item.OccurrenceCount > 1)
+                            {
+                                <span style="background:rgba(239,68,68,0.16); color:#ef4444; padding:2px 8px; border-radius:999px; font-size:0.72rem; font-weight:800;">x@item.OccurrenceCount</span>
+                            }
+                            @if (item.NotificationStatus == "Sent")
+                            {
+                                var chIcon = (item.NotificationChannel ?? "").Contains("Telegram") ? "fa-brands fa-telegram" : "fa-brands fa-whatsapp";
+                                var chColor = (item.NotificationChannel ?? "").Contains("Telegram") ? "#38bdf8" : "#22c55e";
+                                <span style="color:@chColor; font-size:0.75rem; font-weight:600;" title="Enviado por @item.NotificationChannel el @item.NotifiedAt?.ToString("dd/MM HH:mm")">
+                                    <i class="@chIcon"></i> Enviado
+                                </span>
+                            }
+                            else if (item.NotificationStatus == "Failed")
+                            {
+                                <span style="color:#ef4444; font-size:0.75rem; font-weight:600;" title="@item.NotificationError">
+                                    <i class="fa-solid fa-triangle-exclamation"></i> Falló envío
+                                </span>
+                            }
+                        </div>
+
+                        <div style="font-size:1.03rem; font-weight:700; margin-bottom:0.35rem;">@item.Title</div>
+
+                        <div style="font-size:0.78rem; color:var(--text-muted); display:flex; flex-wrap:wrap; gap:0.85rem;">
+                            <span><i class="fa-solid fa-building"></i> @(item.ClientName ?? "Local")</span>
+                            @if (!string.IsNullOrWhiteSpace(item.ClientPhone)) { <span><i class="fa-solid fa-phone"></i> @item.ClientPhone</span> }
+                            @if (!string.IsNullOrWhiteSpace(item.ServerPcName)) { <span><i class="fa-solid fa-server"></i> PC: @item.ServerPcName</span> }
+                            @if (!string.IsNullOrWhiteSpace(item.ClientPcInfo)) { <span><i class="fa-solid fa-desktop"></i> Origen: @item.ClientPcInfo</span> }
+                            <span><i class="fa-solid fa-microchip"></i> @(item.HardwareId ?? "-")</span>
+                            <span><i class="fa-solid fa-user"></i> @(item.UserName ?? "Sistema")</span>
+                            @if (!string.IsNullOrWhiteSpace(item.BranchName)) { <span><i class="fa-solid fa-store"></i> @item.BranchName</span> }
+                            @if (!string.IsNullOrWhiteSpace(item.RouteUrl)) { <span><i class="fa-solid fa-link"></i> @item.RouteUrl</span> }
+                            <span><i class="fa-regular fa-clock"></i> @item.LastOccurredAt.ToString("dd/MM/yyyy HH:mm")</span>
+                        </div>
+                    </div>
+
+                    <div style="display:flex; flex-wrap:wrap; gap:0.4rem;">
+                        <a href="@waUrl" target="_blank" rel="noopener" class="btn-secondary btn-sm" title="Abrir mensaje formateado en WhatsApp Web / App">
+                            <i class="fa-brands fa-whatsapp" style="color:#22c55e;"></i> Abrir WP
+                        </a>
+                        <form asp-action="ResendWhatsApp" asp-route-id="@item.Id" method="post" style="margin:0;">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn-secondary btn-sm" title="Reenviar alerta automática por WhatsApp">
+                                <i class="fa-solid fa-paper-plane"></i> Reenviar
+                            </button>
+                        </form>
+                        <form asp-action="Reanalyze" asp-route-id="@item.Id" method="post" style="margin:0;">
+                            @Html.AntiForgeryToken()
+                            <button type="submit" class="btn-secondary btn-sm" title="Volver a analizar con Gemini">
+                                <i class="fa-solid fa-wand-magic-sparkles"></i> IA
+                            </button>
+                        </form>
+                    </div>
+                </div>
+
+                <!-- Diagnóstico IA -->
+                <div style="margin-top:0.85rem; padding:0.8rem 1rem; border-radius:10px; background:rgba(34,197,94,0.07); border:1px solid rgba(34,197,94,0.22);">
+                    <div style="font-size:0.76rem; font-weight:700; color:#22c55e; margin-bottom:0.35rem;">
+                        <i class="fa-solid fa-sparkles"></i> Diagnóstico @(item.AiAnalyzed ? $"Gemini ({item.AiModelUsed})" : "Heurística Local")
+                    </div>
+                    <div style="font-size:0.88rem; margin-bottom:0.25rem;"><strong>Resumen:</strong> @(item.AiSummary ?? item.Title)</div>
+                    @if (!string.IsNullOrWhiteSpace(item.AiProbableCause))
+                    {
+                        <div style="font-size:0.85rem; color:var(--text-muted); margin-bottom:0.25rem;"><strong>Causa probable:</strong> @item.AiProbableCause</div>
+                    }
+                    @if (!string.IsNullOrWhiteSpace(item.AiSuggestedAction))
+                    {
+                        <div style="font-size:0.85rem;"><strong>Acción sugerida:</strong> @item.AiSuggestedAction</div>
+                    }
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(item.UserMessage))
+                {
+                    <div style="margin-top:0.65rem; padding:0.65rem 0.9rem; border-radius:8px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.22); font-size:0.86rem;">
+                        <strong><i class="fa-solid fa-comment-dots"></i> Mensaje del cliente:</strong> @item.UserMessage
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(item.ScreenshotPath))
+                {
+                    <div style="margin-top:0.65rem;">
+                        <a href="@item.ScreenshotPath" target="_blank" style="display:inline-flex; align-items:center; gap:0.4rem; font-size:0.82rem; color:var(--accent); font-weight:600;">
+                            <i class="fa-regular fa-image"></i> Ver captura adjunta
+                        </a>
+                    </div>
+                }
+
+                @if (!string.IsNullOrWhiteSpace(item.RawError) || !string.IsNullOrWhiteSpace(item.NotificationError))
+                {
+                    <details style="margin-top:0.65rem;">
+                        <summary style="cursor:pointer; font-size:0.8rem; color:var(--text-muted); font-weight:600;">Ver detalle técnico / log</summary>
+                        @if (!string.IsNullOrWhiteSpace(item.NotificationError))
+                        {
+                            <div style="margin-top:0.4rem; font-size:0.8rem; color:#f59e0b;"><strong>Estado WP:</strong> @item.NotificationError</div>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(item.RawError))
+                        {
+                            <pre style="margin-top:0.4rem; padding:0.75rem; border-radius:8px; background:rgba(0,0,0,0.35); font-size:0.75rem; overflow:auto; max-height:220px; white-space:pre-wrap;">@item.RawError</pre>
+                        }
+                    </details>
+                }
+
+                <!-- Acciones de estado -->
+                <form asp-action="UpdateStatus" method="post" style="margin-top:0.8rem; display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+                    @Html.AntiForgeryToken()
+                    <input type="hidden" name="id" value="@item.Id" />
+                    <select name="status" class="form-control" style="max-width:150px; height:34px; font-size:0.82rem;">
+                        <option value="New" selected="@(item.Status == "New")">Nuevo</option>
+                        <option value="InProgress" selected="@(item.Status == "InProgress")">En revisión</option>
+                        <option value="Resolved" selected="@(item.Status == "Resolved")">Resuelto</option>
+                        <option value="Ignored" selected="@(item.Status == "Ignored")">Ignorado</option>
+                    </select>
+                    <input type="text" name="resolutionNotes" value="@item.ResolutionNotes" class="form-control" placeholder="Nota interna de soporte (opcional)..." style="flex:1; min-width:200px; height:34px; font-size:0.82rem;" />
+                    <button type="submit" class="btn-secondary btn-sm">Guardar estado</button>
+                </form>
+            </div>
+        }
+    </div>
+
+    @if (totalPages > 1)
+    {
+        <div style="display:flex; justify-content:center; gap:0.5rem; margin-top:1.25rem;">
+            @for (int p = 1; p <= totalPages; p++)
+            {
+                <a asp-action="Incidents" asp-route-status="@statusFilter" asp-route-severity="@severityFilter" asp-route-type="@typeFilter" asp-route-page="@p"
+                   class="@(p == currentPage ? "btn-primary btn-sm" : "btn-secondary btn-sm")">@p</a>
+            }
+        </div>
+    }
+}

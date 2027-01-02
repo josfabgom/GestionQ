@@ -1,0 +1,296 @@
+@model GestionQ.Web.Services.SupportAgentSettings
+@{
+    ViewData["Title"] = "Configurar Agente IA de Soporte";
+}
+
+<div class="top-bar">
+    <div>
+        <h1 class="page-title" style="margin-bottom: 0.15rem;">
+            <i class="fa-solid fa-sliders" style="color:#22c55e;"></i> Configuración del Agente IA de Soporte
+        </h1>
+        <span style="font-size: 0.84rem; color: var(--text-muted);">
+            Las claves de Gemini y del canal de alertas se guardan cifradas en base de datos y nunca se muestran en texto plano.
+        </span>
+    </div>
+    <div class="top-bar-actions">
+        <a asp-action="Incidents" class="btn-back"><i class="fa-solid fa-arrow-left"></i> Volver al Panel</a>
+    </div>
+</div>
+
+<form asp-action="SaveSettings" method="post" id="supportSettingsForm">
+    @Html.AntiForgeryToken()
+
+    <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 1.25rem;">
+        <!-- Bloque 1: Comportamiento General -->
+        <div class="glass-panel" style="padding: 1.35rem;">
+            <h3 style="margin-top:0; font-size:1.05rem; margin-bottom:1rem;">
+                <i class="fa-solid fa-shield-halved" style="color:var(--accent);"></i> Comportamiento y Captura
+            </h3>
+
+            <div class="form-group" style="display:flex; align-items:center; gap:0.6rem;">
+                <input asp-for="Enabled" type="checkbox" style="width:18px; height:18px;" />
+                <label asp-for="Enabled" style="margin:0; font-weight:600;">Activar Agente IA de Soporte Técnico</label>
+            </div>
+
+            <div class="form-group" style="display:flex; align-items:center; gap:0.6rem;">
+                <input asp-for="AutoCaptureErrors" type="checkbox" style="width:18px; height:18px;" />
+                <label asp-for="AutoCaptureErrors" style="margin:0; font-weight:600;">Capturar automáticamente errores del servidor, ARCA y Backups</label>
+            </div>
+
+            <div class="form-group" style="display:flex; align-items:center; gap:0.6rem;">
+                <input asp-for="ClientButtonEnabled" type="checkbox" style="width:18px; height:18px;" />
+                <label asp-for="ClientButtonEnabled" style="margin:0; font-weight:600;">Mostrar botón "Soporte" al cliente en la barra superior</label>
+            </div>
+
+            <div style="display:grid; grid-template-columns:1fr 1fr; gap:0.85rem; margin-top:1rem;">
+                <div class="form-group">
+                    <label class="control-label">Severidad mínima para alertar</label>
+                    <select asp-for="MinSeverityNotify" class="form-control">
+                        <option value="Low">Baja (notificar todo)</option>
+                        <option value="Medium">Media (recomendado)</option>
+                        <option value="High">Alta y Crítica</option>
+                        <option value="Critical">Solo Crítica</option>
+                    </select>
+                    <small style="color:var(--text-muted); font-size:0.74rem;">Los pedidos manuales del cliente se notifican siempre.</small>
+                </div>
+                <div class="form-group">
+                    <label class="control-label">Deduplicación (minutos)</label>
+                    <input asp-for="DedupeWindowMinutes" type="number" min="1" max="1440" class="form-control" />
+                    <small style="color:var(--text-muted); font-size:0.74rem;">Agrupa el mismo error repetido en este lapso.</small>
+                </div>
+            </div>
+
+            <hr style="border-color:var(--border); margin:1rem 0;" />
+
+            <div class="form-group" style="display:flex; align-items:center; gap:0.6rem;">
+                <input asp-for="DailyDigestEnabled" type="checkbox" style="width:18px; height:18px;" />
+                <label asp-for="DailyDigestEnabled" style="margin:0; font-weight:600;">Enviar resumen diario de salud a Soporte</label>
+            </div>
+            <div class="form-group" style="max-width:180px;">
+                <label class="control-label">Hora de envío (0-23 hs)</label>
+                <input asp-for="DailyDigestHour" type="number" min="0" max="23" class="form-control" />
+            </div>
+        </div>
+
+        <!-- Bloque 2: Google Gemini AI -->
+        <div class="glass-panel" style="padding: 1.35rem;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <h3 style="margin:0; font-size:1.05rem;">
+                    <i class="fa-solid fa-wand-magic-sparkles" style="color:#a78bfa;"></i> Google Gemini AI
+                </h3>
+                @if (Model.HasGeminiKey)
+                {
+                    <span class="gq-badge gq-badge-success">Key configurada</span>
+                }
+                else
+                {
+                    <span class="gq-badge gq-badge-warning">Sin configurar</span>
+                }
+            </div>
+
+            <div class="form-group">
+                <label class="control-label">Gemini API Key</label>
+                <input type="password" name="GeminiApiKey" class="form-control" autocomplete="new-password"
+                       placeholder="@(Model.HasGeminiKey ? "•••••••••••• (ya configurada — dejá vacío para mantener)" : "Pegá tu API Key de Google AI Studio (AIza...)")" />
+                <small style="color:var(--text-muted); font-size:0.75rem;">
+                    Obtenela gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener" style="color:var(--accent);">aistudio.google.com/apikey</a>.
+                </small>
+            </div>
+
+            <div class="form-group">
+                <label class="control-label">Modelo Gemini</label>
+                <select asp-for="GeminiModel" class="form-control">
+                    <option value="gemini-2.5-flash">gemini-2.5-flash (Recomendado — rápido y económico)</option>
+                    <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite (Ultra liviano)</option>
+                    <option value="gemini-2.5-pro">gemini-2.5-pro (Mayor profundidad técnica)</option>
+                </select>
+            </div>
+
+            <div style="display:flex; gap:0.65rem; align-items:center; margin-top:1rem;">
+                <button type="button" class="btn-secondary" onclick="testGeminiConn()">
+                    <i class="fa-solid fa-vial"></i> Probar Gemini
+                </button>
+                <span id="geminiTestStatus" style="font-size:0.82rem;"></span>
+            </div>
+        </div>
+
+        <!-- Bloque 3: Canal de Aviso (Telegram / WhatsApp) -->
+        <div class="glass-panel" style="padding: 1.35rem; grid-column: 1 / -1;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
+                <h3 style="margin:0; font-size:1.05rem;">
+                    <i class="fa-brands fa-telegram" id="channelHeaderIcon" style="color:#38bdf8;"></i> Canal de Aviso a Soporte Técnico
+                </h3>
+                @if (Model.IsWhatsAppConfigured)
+                {
+                    <span class="gq-badge gq-badge-success">Configurado (@Model.WhatsAppProvider)</span>
+                }
+                else
+                {
+                    <span class="gq-badge gq-badge-warning">Pendiente</span>
+                }
+            </div>
+
+            <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap:1rem;">
+                <div class="form-group">
+                    <label class="control-label">Canal / Proveedor</label>
+                    <select asp-for="WhatsAppProvider" id="wpProviderSelect" class="form-control" onchange="toggleChannelFields()">
+                        <option value="Telegram">Telegram Bot (Gratis, instantáneo + envía capturas)</option>
+                        <option value="MetaCloudApi">WhatsApp Cloud API (Oficial Meta)</option>
+                        <option value="CustomWebhook">Webhook / Evolution API / n8n / Servidor Propio</option>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="control-label" id="wpKeyLabel">Telegram Bot Token</label>
+                    <input type="password" name="WhatsAppApiKey" id="wpApiKeyInput" class="form-control" autocomplete="new-password"
+                           placeholder="@(Model.HasWhatsAppKey ? "•••••••• (ya configurado — dejá vacío para mantener)" : "Ej: 7123456789:AAH...")" />
+                </div>
+
+                <div class="form-group">
+                    <label class="control-label" id="wpTargetLabel">Telegram Chat ID (personal o grupo)</label>
+                    <div style="display:flex; gap:0.45rem;">
+                        <input asp-for="WhatsAppPhone" id="wpTargetInput" class="form-control" placeholder="Ej: 123456789 o -100..." />
+                        <button type="button" id="btnDetectChatId" class="btn-secondary" onclick="detectTelegramChatId()" title="Detectar Chat ID automáticamente del último mensaje enviado al bot" style="white-space:nowrap;">
+                            <i class="fa-solid fa-magnifying-glass"></i> Detectar
+                        </button>
+                    </div>
+                    <small id="wpTargetHint" style="color:var(--text-muted); font-size:0.74rem;">Escribile "hola" a tu bot en Telegram y tocá Detectar.</small>
+                </div>
+
+                <div class="form-group" id="wpMetaPhoneIdGroup" style="display:none;">
+                    <label class="control-label">Phone Number ID (Meta)</label>
+                    <input asp-for="WhatsAppPhoneNumberId" class="form-control" placeholder="Ej: 123456789012345" />
+                </div>
+
+                <div class="form-group" id="wpWebhookGroup" style="display:none; grid-column: span 2;">
+                    <label class="control-label">URL del Webhook (POST JSON)</label>
+                    <input asp-for="WhatsAppWebhookUrl" class="form-control" placeholder="https://tu-servidor/webhook/soporte" />
+                </div>
+            </div>
+
+            <!-- Guía rápida Telegram -->
+            <div id="telegramGuide" style="margin-top:0.75rem; padding:0.9rem 1.05rem; border-radius:10px; background:rgba(56,189,248,0.08); border:1px solid rgba(56,189,248,0.25); font-size:0.84rem;">
+                <strong><i class="fa-brands fa-telegram" style="color:#38bdf8;"></i> Cómo configurar Telegram en 1 minuto (100% gratis, sin bloqueos y con fotos adjuntas):</strong>
+                <ol style="margin:0.45rem 0 0 1.25rem; padding:0; line-height:1.6;">
+                    <li>Abrí Telegram, buscá a <strong>@@BotFather</strong> y enviale el comando <code>/newbot</code>.</li>
+                    <li>Elegí un nombre (ej: <em>Soporte GestionQ</em>) y un usuario terminado en <code>bot</code> (ej: <em>SoporteGestionQ_bot</em>).</li>
+                    <li>Copiá el <strong>Token</strong> que te da BotFather y pegalo arriba en <strong>Telegram Bot Token</strong>.</li>
+                    <li>Tocá el enlace de tu bot nuevo en Telegram, presioná <strong>Iniciar</strong> (o mandale <code>hola</code>) y luego hacé clic en el botón <strong>Detectar</strong> de arriba: completa tu <strong>Chat ID</strong> solo. *(Si querés que llegue a un grupo de soporte, agregá el bot al grupo, escribí un mensaje ahí y tocá Detectar.)*</li>
+                </ol>
+            </div>
+
+            <div style="display:flex; flex-wrap:wrap; gap:0.75rem; align-items:center; margin-top:1.1rem;">
+                <button type="button" class="btn-secondary" onclick="testChannelConn()">
+                    <i class="fa-solid fa-paper-plane" style="color:#38bdf8;"></i> Enviar Mensaje de Prueba
+                </button>
+                <span id="wpTestStatus" style="font-size:0.82rem;"></span>
+            </div>
+        </div>
+    </div>
+
+    <div class="gq-sticky-bar" style="margin-top:1.25rem;">
+        <a asp-action="Incidents" class="btn-secondary">Cancelar</a>
+        <button type="submit" class="btn-primary"><i class="fa-solid fa-floppy-disk"></i> Guardar Configuración</button>
+    </div>
+</form>
+
+@section Scripts {
+    <script>
+        function toggleChannelFields() {
+            const p = document.getElementById('wpProviderSelect').value;
+            const isTg = p === 'Telegram';
+            const isMeta = p === 'MetaCloudApi';
+            const isWh = p === 'CustomWebhook';
+
+            document.getElementById('wpMetaPhoneIdGroup').style.display = isMeta ? 'block' : 'none';
+            document.getElementById('wpWebhookGroup').style.display = isWh ? 'block' : 'none';
+            document.getElementById('telegramGuide').style.display = isTg ? 'block' : 'none';
+            document.getElementById('btnDetectChatId').style.display = isTg ? 'inline-flex' : 'none';
+
+            const icon = document.getElementById('channelHeaderIcon');
+            icon.className = isTg ? 'fa-brands fa-telegram' : 'fa-brands fa-whatsapp';
+            icon.style.color = isTg ? '#38bdf8' : '#22c55e';
+
+            const keyLbl = document.getElementById('wpKeyLabel');
+            const targetLbl = document.getElementById('wpTargetLabel');
+            const targetHint = document.getElementById('wpTargetHint');
+            const targetInp = document.getElementById('wpTargetInput');
+
+            if (isTg) {
+                keyLbl.innerText = 'Telegram Bot Token';
+                targetLbl.innerText = 'Telegram Chat ID (personal o grupo)';
+                targetInp.placeholder = 'Ej: 123456789 o -100...';
+                targetHint.innerText = 'Escribile "hola" a tu bot en Telegram y tocá Detectar.';
+            } else if (isMeta) {
+                keyLbl.innerText = 'Access Token (Meta Cloud API)';
+                targetLbl.innerText = 'Teléfono WhatsApp de Soporte (con código país)';
+                targetInp.placeholder = 'Ej: 5491112345678';
+                targetHint.innerText = 'Solo números sin + ni espacios (Argentina: 549 + área + número).';
+            } else {
+                keyLbl.innerText = 'Bearer / API Key (Opcional)';
+                targetLbl.innerText = 'Teléfono / Destino (Opcional)';
+                targetInp.placeholder = 'Ej: 5491112345678';
+                targetHint.innerText = 'Se envía dentro del JSON al webhook configurado.';
+            }
+        }
+        toggleChannelFields();
+
+        async function detectTelegramChatId() {
+            const statusEl = document.getElementById('wpTestStatus');
+            const tokenVal = document.getElementById('wpApiKeyInput').value;
+            const csrf = document.querySelector('#supportSettingsForm input[name="__RequestVerificationToken"]').value;
+
+            statusEl.style.color = 'var(--text-muted)';
+            statusEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Buscando último chat en Telegram...';
+
+            const fd = new FormData();
+            fd.append('__RequestVerificationToken', csrf);
+            fd.append('botToken', tokenVal);
+
+            try {
+                const res = await fetch('/Support/DetectTelegramChatId', {
+                    method: 'POST',
+                    headers: { 'RequestVerificationToken': csrf },
+                    body: fd
+                });
+                const d = await res.json();
+                if (d.success && d.chatId) {
+                    document.getElementById('wpTargetInput').value = d.chatId;
+                    statusEl.style.color = '#22c55e';
+                    statusEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> ' + d.message + ' — ¡Ahora hacé clic en Guardar Configuración!';
+                } else {
+                    statusEl.style.color = '#f59e0b';
+                    statusEl.innerHTML = '<i class="fa-solid fa-circle-info"></i> ' + (d.message || 'No se pudo detectar el Chat ID.');
+                }
+            } catch {
+                statusEl.style.color = '#ef4444';
+                statusEl.innerText = 'Error al consultar Telegram.';
+            }
+        }
+
+        async function postSupportTest(url, statusElId) {
+            const el = document.getElementById(statusElId);
+            el.style.color = 'var(--text-muted)';
+            el.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Probando...';
+            const token = document.querySelector('#supportSettingsForm input[name="__RequestVerificationToken"]').value;
+            const fd = new FormData();
+            fd.append('__RequestVerificationToken', token);
+            try {
+                const res = await fetch(url, {
+                    method: 'POST',
+                    headers: { 'RequestVerificationToken': token },
+                    body: fd
+                });
+                const d = await res.json();
+                el.style.color = d.success ? '#22c55e' : '#ef4444';
+                el.innerHTML = (d.success ? '<i class="fa-solid fa-circle-check"></i> ' : '<i class="fa-solid fa-circle-xmark"></i> ') + d.message;
+            } catch (e) {
+                el.style.color = '#ef4444';
+                el.innerText = 'Error al ejecutar la prueba.';
+            }
+        }
+
+        function testGeminiConn() { postSupportTest('/Support/TestGemini', 'geminiTestStatus'); }
+        function testChannelConn() { postSupportTest('/Support/TestWhatsApp', 'wpTestStatus'); }
+    </script>
+}

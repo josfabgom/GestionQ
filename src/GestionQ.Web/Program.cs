@@ -18,6 +18,7 @@ builder.WebHost.UseUrls("http://*:5144");
 builder.Host.UseWindowsService();
 
 // Add services to the container.
+builder.Services.AddDataProtection();
 builder.Services.AddMemoryCache();
 builder.Services.AddResponseCompression(options =>
 {
@@ -50,6 +51,14 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<GestionQ.Web.Servi
 builder.Services.AddHostedService<GestionQ.Web.Services.StatsSyncService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.ArcaRetryBackgroundService>();
 builder.Services.AddHostedService<GestionQ.Web.Services.AutoBackupBackgroundService>();
+
+// Agente IA de Soporte Técnico (Gemini + Telegram / WhatsApp)
+builder.Services.AddSingleton<GestionQ.Web.Services.ISupportClientIdentityProvider, GestionQ.Web.Services.SupportClientIdentityProvider>();
+builder.Services.AddScoped<GestionQ.Web.Services.ISupportSettingsService, GestionQ.Web.Services.SupportSettingsService>();
+builder.Services.AddHttpClient<GestionQ.Web.Services.ISupportGeminiTriageService, GestionQ.Web.Services.SupportGeminiTriageService>();
+builder.Services.AddHttpClient<GestionQ.Web.Services.ISupportWhatsAppNotifier, GestionQ.Web.Services.SupportWhatsAppNotifier>();
+builder.Services.AddSingleton<GestionQ.Web.Services.ISupportIncidentQueue, GestionQ.Web.Services.SupportIncidentQueue>();
+builder.Services.AddHostedService<GestionQ.Web.Services.SupportAgentBackgroundService>();
 
 builder.Services.AddSingleton<IAuthorizationPolicyProvider, AuthorizationPolicyProvider>();
 builder.Services.AddScoped<IAuthorizationHandler, PermissionAuthorizationHandler>();
@@ -87,8 +96,37 @@ app.Use(async (context, next) =>
     }
     catch (Exception ex)
     {
-        var logPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "GestionQ_ErrorLog.txt");
-        System.IO.File.AppendAllText(logPath, $"[{DateTime.Now}] ERROR: {ex.ToString()}{Environment.NewLine}");
+        try
+        {
+            var logPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "GestionQ_ErrorLog.txt");
+            System.IO.File.AppendAllText(logPath, $"[{DateTime.Now}] ERROR: {ex.ToString()}{Environment.NewLine}");
+        }
+        catch { }
+
+        try
+        {
+            var supportQueue = context.RequestServices.GetService<GestionQ.Web.Services.ISupportIncidentQueue>();
+            if (supportQueue != null)
+            {
+                var idProvider = context.RequestServices.GetService<GestionQ.Web.Services.ISupportClientIdentityProvider>();
+                var path = context.Request.Path.Value ?? "/";
+                string module = path.Split('/', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "Sistema";
+                supportQueue.Enqueue(new GestionQ.Web.Services.SupportReportEnvelope
+                {
+                    Type = "AutoError",
+                    SuggestedSeverity = ex is Microsoft.Data.SqlClient.SqlException ? "Critical" : "High",
+                    Module = module,
+                    Title = $"{ex.GetType().Name}: {ex.Message}",
+                    RawError = ex.ToString(),
+                    RouteUrl = $"{context.Request.Method} {path}{context.Request.QueryString}",
+                    UserName = context.User?.Identity?.IsAuthenticated == true ? context.User.Identity.Name : "Anónimo",
+                    ClientPcInfo = idProvider?.ResolveOriginPc(context),
+                    OccurredAt = DateTime.Now
+                });
+            }
+        }
+        catch { }
+
         throw;
     }
 });

@@ -270,6 +270,22 @@ namespace GestionQ.Web.Services
                 }
                 catch { }
 
+                try
+                {
+                    var supportQueue = _serviceProvider.GetService<ISupportIncidentQueue>();
+                    supportQueue?.Enqueue(new SupportReportEnvelope
+                    {
+                        Type = "BackgroundError",
+                        SuggestedSeverity = "High",
+                        Module = "Backups",
+                        Title = $"Falló el Backup SQL ({triggeredBy}): {ex.Message}",
+                        RawError = ex.ToString(),
+                        RouteUrl = "BackgroundService/DatabaseBackup",
+                        UserName = triggeredBy
+                    });
+                }
+                catch { }
+
                 return new BackupExecutionResult { Success = false, Message = "Error al ejecutar backup SQL: " + ex.Message };
             }
         }
