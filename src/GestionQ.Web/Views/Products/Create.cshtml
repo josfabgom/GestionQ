@@ -42,12 +42,16 @@
                         </div>
                         <div class="form-group">
                             <label asp-for="Barcode" class="control-label"></label>
-                            <div style="display: flex; gap: 0.5rem;">
-                                <input asp-for="Barcode" class="form-control" />
-                                <button type="button" class="btn-secondary" id="btnGenerateBarcode" title="Generar Código de Barras">
+                            <div style="display: flex; gap: 0.45rem;">
+                                <input asp-for="Barcode" id="Barcode" class="form-control" placeholder="Escaneá o escribí código..." />
+                                <button type="button" class="btn-primary" id="btnLookupBarcode" onclick="lookupExternalBarcode()" title="Autocompletar nombre y foto desde catálogo online" style="white-space:nowrap;">
+                                    <i class="fa-solid fa-wand-magic-sparkles"></i> Buscar
+                                </button>
+                                <button type="button" class="btn-secondary" id="btnGenerateBarcode" title="Generar Código de Barras interno">
                                     <i class="fas fa-barcode"></i>
                                 </button>
                             </div>
+                            <div id="barcodeLookupStatus" style="font-size: 0.78rem; margin-top: 4px; display: none;"></div>
                             <span asp-validation-for="Barcode" style="color: #ef4444; font-size: 0.8rem;"></span>
                         </div>
                     </div>
@@ -96,6 +100,7 @@
                             <i class="fa-regular fa-image" style="font-size: 2.2rem; color: var(--text-muted); opacity: 0.35;"></i>
                         </div>
                         <input type="file" asp-for="ImageFile" id="imageInput" style="display: none;" accept="image/*" />
+                        <input type="hidden" asp-for="ImageUrl" id="ExternalImageUrl" />
                         <button type="button" onclick="document.getElementById('imageInput').click()" class="btn-secondary" style="width: 100%;"><i class="fa-solid fa-upload"></i> Seleccionar Imagen</button>
                         <p style="font-size: 0.74rem; color: var(--text-muted); margin-top: 0.45rem;">JPG/PNG (o pegá con Ctrl+V)</p>
                     </div>
@@ -498,5 +503,132 @@
         document.getElementById('BaseCost').addEventListener('input', calculateAllPresRows);
         document.getElementById('VatRateId').addEventListener('change', calculateAllPresRows);
         window.addEventListener('DOMContentLoaded', () => { setTimeout(calculateAllPresRows, 500); });
+
+        async function lookupExternalBarcode() {
+            const codeInput = document.getElementById('Barcode');
+            const code = (codeInput?.value || '').trim();
+            const statusEl = document.getElementById('barcodeLookupStatus');
+            const btn = document.getElementById('btnLookupBarcode');
+            if (!code || code.length < 6) {
+                showToast('Ingresá o escaneá un código de barras válido.', 'warning');
+                return;
+            }
+            const origHtml = btn.innerHTML;
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+            statusEl.style.display = 'block';
+            statusEl.style.color = 'var(--text-muted)';
+            statusEl.innerHTML = 'Consultando catálogos online...';
+
+            try {
+                const res = await fetch('/Products/LookupBarcode?barcode=' + encodeURIComponent(code));
+                const d = await res.json();
+                if (d.existsLocally) {
+                    barcodeIsDuplicate = true;
+                    codeInput.style.borderColor = '#ef4444';
+                    statusEl.dataset.mode = 'dup';
+                    statusEl.style.color = '#ef4444';
+                    statusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${d.message} <a href="/Products/Edit/${d.existingId}" style="color:var(--accent); font-weight:700;">Ver producto</a>`;
+                    showToast(d.message, 'error');
+                } else if (d.found) {
+                    barcodeIsDuplicate = false;
+                    codeInput.style.borderColor = '';
+                    statusEl.dataset.mode = 'ok';
+                    const nameEl = document.getElementById('Name');
+                    if (nameEl && d.name) nameEl.value = d.name;
+                    if (d.imageUrl) {
+                        document.getElementById('ExternalImageUrl').value = d.imageUrl;
+                        document.getElementById('imagePreview').innerHTML = `<img src="${d.imageUrl}" style="width:100%; height:100%; object-fit:contain;" />`;
+                    }
+                    statusEl.style.color = '#10b981';
+                    statusEl.innerHTML = `<i class="fa-solid fa-circle-check"></i> Autocompletado desde <strong>${d.source}</strong>${d.categoryHint ? ' · Ref: ' + d.categoryHint : ''}.`;
+                    showToast(`Producto encontrado en ${d.source}.`, 'success');
+                } else {
+                    statusEl.style.color = '#f59e0b';
+                    statusEl.innerHTML = '<i class="fa-solid fa-circle-info"></i> Código no encontrado en bases públicas. Podés cargar los datos manualmente.';
+                }
+            } catch {
+                statusEl.style.color = '#ef4444';
+                statusEl.innerHTML = 'No se pudo consultar el catálogo online.';
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = origHtml;
+            }
+        }
+
+        let barcodeIsDuplicate = false;
+
+        async function checkBarcodeDuplicate() {
+            const codeInput = document.getElementById('Barcode');
+            const statusEl = document.getElementById('barcodeLookupStatus');
+            const code = (codeInput?.value || '').trim();
+            if (!code) {
+                barcodeIsDuplicate = false;
+                if (codeInput) codeInput.style.borderColor = '';
+                if (statusEl && statusEl.dataset.mode === 'dup') {
+                    statusEl.style.display = 'none';
+                    statusEl.innerHTML = '';
+                }
+                return false;
+            }
+            try {
+                const res = await fetch('/Products/CheckBarcode?barcode=' + encodeURIComponent(code));
+                const d = await res.json();
+                if (d.exists) {
+                    barcodeIsDuplicate = true;
+                    codeInput.style.borderColor = '#ef4444';
+                    statusEl.dataset.mode = 'dup';
+                    statusEl.style.display = 'block';
+                    statusEl.style.color = '#ef4444';
+                    statusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${d.message} <a href="/Products/Edit/${d.existingId}" style="color:var(--accent); font-weight:700;">Ver artículo</a>`;
+                    return true;
+                } else {
+                    barcodeIsDuplicate = false;
+                    codeInput.style.borderColor = '';
+                    if (statusEl && statusEl.dataset.mode === 'dup') {
+                        statusEl.style.display = 'none';
+                        statusEl.innerHTML = '';
+                    }
+                    return false;
+                }
+            } catch {
+                return false;
+            }
+        }
+
+        document.getElementById('Barcode')?.addEventListener('blur', checkBarcodeDuplicate);
+        document.getElementById('Barcode')?.addEventListener('input', function () {
+            if (barcodeIsDuplicate) {
+                barcodeIsDuplicate = false;
+                this.style.borderColor = '';
+            }
+        });
+        document.getElementById('btnGenerateBarcode')?.addEventListener('click', function () {
+            barcodeIsDuplicate = false;
+            const codeInput = document.getElementById('Barcode');
+            if (codeInput) codeInput.style.borderColor = '';
+            const statusEl = document.getElementById('barcodeLookupStatus');
+            if (statusEl && statusEl.dataset.mode === 'dup') statusEl.style.display = 'none';
+        });
+
+        document.querySelector('form[action*="Create"]')?.addEventListener('submit', async function (e) {
+            const code = (document.getElementById('Barcode')?.value || '').trim();
+            if (!code) return;
+            e.preventDefault();
+            const isDup = await checkBarcodeDuplicate();
+            if (isDup) {
+                if (typeof showToast === 'function') showToast('No se puede guardar: el código de barras ya pertenece a otro artículo.', 'error');
+                document.getElementById('Barcode')?.focus();
+            } else {
+                this.submit();
+            }
+        });
+
+        document.getElementById('Barcode')?.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                lookupExternalBarcode();
+            }
+        });
 </script>
 }

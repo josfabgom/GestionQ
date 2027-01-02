@@ -2,7 +2,8 @@
     Layout = null;
     ViewData["Title"] = "Escáner Móvil GestionQ";
     bool isAuthorized = (bool)(ViewBag.IsAuthorized ?? false);
-    string tokenFromQuery = ViewBag.TokenFromQuery as string ?? "";
+    bool isBlocked = (bool)(ViewBag.IsBlocked ?? false);
+    string issuedDeviceToken = ViewBag.IssuedDeviceToken as string ?? "";
 }
 <!DOCTYPE html>
 <html lang="es">
@@ -245,31 +246,52 @@
 {
     <div style="flex:1; display:flex; align-items:center; justify-content:center; padding:1.25rem;">
         <div class="card" style="width:100%; max-width:400px; text-align:center;">
-            <div style="font-size:2.4rem; color:#6366f1; margin-bottom:0.65rem;"><i class="fa-solid fa-shield-halved"></i></div>
-            <h2 style="margin:0 0 0.4rem 0; font-size:1.25rem;">Vincular Escáner Móvil</h2>
+            <div style="font-size:2.4rem; color:@(isBlocked ? "#ef4444" : "#6366f1"); margin-bottom:0.65rem;">
+                <i class="fa-solid @(isBlocked ? "fa-ban" : "fa-shield-halved")"></i>
+            </div>
+            <h2 style="margin:0 0 0.4rem 0; font-size:1.25rem;">@(isBlocked ? "Dispositivo Bloqueado" : "Vincular Escáner Móvil")</h2>
             <p style="font-size:0.85rem; color:#94a3b8; margin-bottom:1.25rem;">
-                Escaneá el QR desde <strong>Ajustes Generales → Escáner Móvil</strong> en GestionQ o ingresá el código de vinculación de 8 caracteres.
+                @if (isBlocked)
+                {
+                    <span>El administrador bloqueó el acceso de este celular desde <strong>Celulares Conectados</strong>. Pedí que lo reactiven o vinculá nuevamente.</span>
+                }
+                else
+                {
+                    <span>Escaneá el QR desde <strong>Ajustes Generales → Escáner Móvil</strong> en GestionQ o ingresá el código de vinculación de 8 caracteres.</span>
+                }
             </p>
-            <input type="text" id="pairTokenInput" class="pda-input" placeholder="Código (ej: A7K9P2QX)" style="text-align:center; letter-spacing:0.15em; text-transform:uppercase; font-weight:800; margin-bottom:0.75rem;" />
-            <input type="text" id="pairOpInput" class="pda-input" placeholder="Tu nombre (para auditoría, opcional)" style="margin-bottom:1rem;" />
-            <button type="button" class="btn btn-blue btn-full" onclick="submitPairing()">
-                <i class="fa-solid fa-link"></i> Vincular Dispositivo
-            </button>
+            @if (!isBlocked)
+            {
+                <input type="text" id="pairTokenInput" class="pda-input" placeholder="Código (ej: A7K9P2QX)" style="text-align:center; letter-spacing:0.15em; text-transform:uppercase; font-weight:800; margin-bottom:0.75rem;" />
+                <input type="text" id="pairOpInput" class="pda-input" placeholder="Tu nombre (ej: Lucas - Depósito)" style="margin-bottom:1rem;" />
+                <button type="button" class="btn btn-blue btn-full" onclick="submitPairing()">
+                    <i class="fa-solid fa-link"></i> Vincular Dispositivo
+                </button>
+            }
+            else
+            {
+                <button type="button" class="btn btn-dark btn-full" onclick="localStorage.removeItem('gqMobileDeviceToken'); window.location.href='/Mobile/Scanner';">
+                    <i class="fa-solid fa-rotate"></i> Reintentar / Vincular Otro Código
+                </button>
+            }
         </div>
     </div>
     <script>
         (async function tryAutoPairFromStorage() {
-            const saved = localStorage.getItem('gqMobileToken');
-            if (saved) {
+            const isBlocked = @(isBlocked ? "true" : "false");
+            if (isBlocked) return;
+            const savedDev = localStorage.getItem('gqMobileDeviceToken');
+            if (savedDev) {
                 const res = await fetch('/Mobile/Pair', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ token: saved })
+                    body: JSON.stringify({ deviceToken: savedDev, operatorName: localStorage.getItem('gqMobileOperator') || '' })
                 });
                 if (res.ok) {
                     window.location.reload();
                 } else {
-                    localStorage.removeItem('gqMobileToken');
+                    const d = await res.json().catch(() => ({}));
+                    if (!d.blocked) localStorage.removeItem('gqMobileDeviceToken');
                 }
             }
         })();
@@ -282,11 +304,11 @@
             const res = await fetch('/Mobile/Pair', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ token: tok })
+                body: JSON.stringify({ token: tok, operatorName: op })
             });
             const d = await res.json();
             if (res.ok && d.success) {
-                localStorage.setItem('gqMobileToken', tok);
+                if (d.deviceToken) localStorage.setItem('gqMobileDeviceToken', d.deviceToken);
                 window.location.reload();
             } else {
                 Swal.fire('Error', d.message || 'Código incorrecto.', 'error');
@@ -351,6 +373,53 @@ else
             <!-- Historial reciente -->
             <div id="recentHistoryWrap" style="display:none; margin-bottom:0.85rem; overflow-x:auto; white-space:nowrap; padding-bottom:4px;"></div>
 
+            <!-- ALTA RÁPIDA DE PRODUCTO NUEVO (cuando el código escaneado no existe) -->
+            <div id="quickCreateCard" class="card" style="display:none; border-color: rgba(16,185,129,0.45); background: rgba(16,185,129,0.07);">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <div style="font-weight:800; color:#34d399; font-size:0.98rem;">
+                        <i class="fa-solid fa-plus-circle"></i> Producto Nuevo — Alta Rápida
+                    </div>
+                    <button type="button" class="btn btn-dark btn-sm" onclick="document.getElementById('quickCreateCard').style.display='none';">&times;</button>
+                </div>
+
+                <div id="qcLookupBanner" style="font-size:0.78rem; margin-bottom:0.7rem; color:#94a3b8;"></div>
+
+                <div id="qcImgWrap" style="display:none; text-align:center; margin-bottom:0.7rem;">
+                    <img id="qcImgPreview" src="" alt="Foto" style="max-height:110px; border-radius:10px; background:#fff; padding:4px;" />
+                </div>
+                <input type="hidden" id="qcExternalImageUrl" />
+
+                <div style="margin-bottom:0.6rem;">
+                    <label style="font-size:0.74rem; color:#94a3b8; display:block; margin-bottom:3px;">Código de Barras</label>
+                    <input type="text" id="qcBarcode" class="pda-input" style="font-family:monospace; font-weight:700;" />
+                </div>
+                <div style="margin-bottom:0.6rem;">
+                    <label style="font-size:0.74rem; color:#94a3b8; display:block; margin-bottom:3px;">Nombre del Producto *</label>
+                    <input type="text" id="qcName" class="pda-input" placeholder="Ej: Coca-Cola 2.25 L" />
+                </div>
+                <div style="margin-bottom:0.6rem;">
+                    <label style="font-size:0.74rem; color:#94a3b8; display:block; margin-bottom:3px;">Rubro / Subrubro</label>
+                    <select id="qcSubCategoryId" class="pda-input" style="padding:0.65rem;"></select>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr 1fr; gap:0.45rem; margin-bottom:0.85rem;">
+                    <div>
+                        <label style="font-size:0.72rem; color:#94a3b8; display:block; margin-bottom:3px;">Costo ($)</label>
+                        <input type="number" step="0.01" id="qcCost" class="pda-input" placeholder="0.00" />
+                    </div>
+                    <div>
+                        <label style="font-size:0.72rem; color:#94a3b8; display:block; margin-bottom:3px;">Precio ($) *</label>
+                        <input type="number" step="0.01" id="qcPrice" class="pda-input" placeholder="0.00" style="border-color:#10b981; font-weight:700;" />
+                    </div>
+                    <div>
+                        <label style="font-size:0.72rem; color:#94a3b8; display:block; margin-bottom:3px;">Stock Ini.</label>
+                        <input type="number" step="0.01" id="qcStock" class="pda-input" value="0" />
+                    </div>
+                </div>
+                <button type="button" id="btnQuickCreateSave" class="btn btn-green btn-full" onclick="submitQuickCreateProduct()">
+                    <i class="fa-solid fa-check"></i> Crear Producto en GestionQ
+                </button>
+            </div>
+
             <div id="resultCard" class="card" style="display:none;">
                 <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
                     <div>
@@ -387,30 +456,34 @@ else
                 </button>
 
                 <!-- Ajuste rápido de stock -->
-                <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Ajuste de Stock</div>
-                <div class="quick-qty-bar">
-                    <button type="button" class="btn btn-red btn-sm" onclick="quickStockDelta(-1)">-1</button>
-                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(1)">+1</button>
-                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(6)">+6</button>
-                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(12)">+12</button>
-                </div>
-                <div class="input-row" style="margin-bottom:0.85rem;">
-                    <input type="number" id="inputExactStock" class="pda-input" placeholder="Fijar stock exacto (ej: 15)" step="0.01" />
-                    <button type="button" class="btn btn-blue" onclick="applyExactStock()" title="Fijar stock exacto">
-                        <i class="fa-solid fa-equals"></i> Fijar
-                    </button>
+                <div id="stockActionsSection">
+                    <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Ajuste de Stock</div>
+                    <div class="quick-qty-bar">
+                        <button type="button" class="btn btn-red btn-sm" onclick="quickStockDelta(-1)">-1</button>
+                        <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(1)">+1</button>
+                        <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(6)">+6</button>
+                        <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(12)">+12</button>
+                    </div>
+                    <div class="input-row" style="margin-bottom:0.85rem;">
+                        <input type="number" id="inputExactStock" class="pda-input" placeholder="Fijar stock exacto (ej: 15)" step="0.01" />
+                        <button type="button" class="btn btn-blue" onclick="applyExactStock()" title="Fijar stock exacto">
+                            <i class="fa-solid fa-equals"></i> Fijar
+                        </button>
+                    </div>
                 </div>
 
                 <!-- Actualización de precio -->
-                <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Actualizar Precio</div>
-                <div class="input-row" style="margin-bottom:0.45rem;">
-                    <input type="number" id="inputNewPrice" class="pda-input" placeholder="Nuevo Precio $" step="0.01" />
-                    <button id="btnUpdatePrice" class="btn btn-green"><i class="fa-solid fa-tag"></i> Guardar</button>
+                <div id="priceActionsSection">
+                    <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Actualizar Precio</div>
+                    <div class="input-row" style="margin-bottom:0.45rem;">
+                        <input type="number" id="inputNewPrice" class="pda-input" placeholder="Nuevo Precio $" step="0.01" />
+                        <button id="btnUpdatePrice" class="btn btn-green"><i class="fa-solid fa-tag"></i> Guardar</button>
+                    </div>
+                    <label id="allBranchesPriceWrap" style="display:flex; align-items:center; gap:0.45rem; font-size:0.8rem; color:#cbd5e1; cursor:pointer;">
+                        <input type="checkbox" id="chkAllBranchesPrice" />
+                        <span>Aplicar este precio en todas las sucursales</span>
+                    </label>
                 </div>
-                <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.8rem; color:#cbd5e1; cursor:pointer;">
-                    <input type="checkbox" id="chkAllBranchesPrice" />
-                    <span>Aplicar este precio en todas las sucursales</span>
-                </label>
             </div>
         </div>
 
@@ -449,9 +522,10 @@ else
 
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script>
-        const QUERY_TOKEN = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(tokenFromQuery));
-        if (QUERY_TOKEN) localStorage.setItem('gqMobileToken', QUERY_TOKEN);
+        const ISSUED_DEVICE_TOKEN = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(issuedDeviceToken));
+        if (ISSUED_DEVICE_TOKEN) localStorage.setItem('gqMobileDeviceToken', ISSUED_DEVICE_TOKEN);
 
+        let devicePerms = { canAdjustStock: true, canUpdatePrices: true, canPrintLabels: true, lockBranch: false };
         let currentMode = 'gondola';
         let activeBranchId = parseInt(localStorage.getItem('gqMobileBranchId') || '0', 10);
         let operatorName = localStorage.getItem('gqMobileOperator') || '';
@@ -466,9 +540,37 @@ else
 
         function getMobileHeaders(extra = {}) {
             const h = Object.assign({}, extra);
-            const tok = localStorage.getItem('gqMobileToken');
-            if (tok) h['X-Mobile-Token'] = tok;
+            const tok = localStorage.getItem('gqMobileDeviceToken');
+            if (tok) h['X-Mobile-Device-Token'] = tok;
             return h;
+        }
+
+        async function loadDeviceProfile() {
+            const res = await fetch('/Mobile/Me', { headers: getMobileHeaders() });
+            if (res.status === 401) {
+                window.location.reload();
+                return;
+            }
+            if (!res.ok) return;
+            const me = await res.json();
+            devicePerms = me;
+            if (me.operatorName) {
+                operatorName = me.operatorName;
+                localStorage.setItem('gqMobileOperator', operatorName);
+            }
+            if (me.lockBranch && me.branchId) {
+                activeBranchId = me.branchId;
+                localStorage.setItem('gqMobileBranchId', activeBranchId);
+                document.getElementById('branchSelect').disabled = true;
+                document.getElementById('allBranchesPriceWrap').style.display = 'none';
+            }
+            document.getElementById('stockActionsSection').style.display = me.canAdjustStock ? 'block' : 'none';
+            document.getElementById('priceActionsSection').style.display = me.canUpdatePrices ? 'block' : 'none';
+            document.getElementById('btnMarkForLabel').style.display = me.canPrintLabels ? 'inline-flex' : 'none';
+            const invTab = document.querySelector('.pda-tab[data-tab="inventory"]');
+            const lblTab = document.querySelector('.pda-tab[data-tab="labels"]');
+            if (invTab) invTab.style.display = me.canAdjustStock ? 'flex' : 'none';
+            if (lblTab) lblTab.style.display = me.canPrintLabels ? 'flex' : 'none';
         }
 
         function playFeedback(ok = true) {
@@ -538,6 +640,11 @@ else
             if (value !== undefined) {
                 operatorName = value.trim();
                 localStorage.setItem('gqMobileOperator', operatorName);
+                await fetch('/Mobile/UpdateOperator', {
+                    method: 'POST',
+                    headers: getMobileHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({ operatorName })
+                }).catch(() => { });
                 toast(operatorName ? `Operador: ${operatorName}` : 'Operador borrado', 'info');
             }
         }
@@ -670,10 +777,15 @@ else
             if (res.status === 401) { window.location.reload(); return; }
             if (!res.ok) {
                 playFeedback(false);
-                toast(`No encontrado: ${code}`, 'warning');
+                if (currentMode === 'gondola' && (devicePerms.canAdjustStock || devicePerms.canUpdatePrices)) {
+                    openQuickCreateForBarcode(code);
+                } else {
+                    toast(`No encontrado: ${code}`, 'warning');
+                }
                 return;
             }
             const data = await res.json();
+            document.getElementById('quickCreateCard').style.display = 'none';
             pushRecentHistory(data);
 
             if (currentMode === 'inventory') {
@@ -682,6 +794,109 @@ else
                 await sendRapidLabel(data);
             } else {
                 renderGondolaProduct(data);
+            }
+        }
+
+        let catalogMetaLoaded = false;
+        async function ensureCatalogMetadata() {
+            if (catalogMetaLoaded) return;
+            const res = await fetch('/Mobile/GetCatalogMetadata', { headers: getMobileHeaders() });
+            if (!res.ok) return;
+            const meta = await res.json();
+            const sel = document.getElementById('qcSubCategoryId');
+            sel.innerHTML = '';
+            (meta.subCategories || []).forEach(sc => {
+                const opt = document.createElement('option');
+                opt.value = sc.id;
+                opt.textContent = sc.label;
+                sel.appendChild(opt);
+            });
+            catalogMetaLoaded = true;
+        }
+
+        async function openQuickCreateForBarcode(code) {
+            document.getElementById('resultCard').style.display = 'none';
+            const card = document.getElementById('quickCreateCard');
+            card.style.display = 'block';
+            document.getElementById('qcBarcode').value = code;
+            document.getElementById('qcName').value = '';
+            document.getElementById('qcCost').value = '';
+            document.getElementById('qcPrice').value = '';
+            document.getElementById('qcStock').value = '1';
+            document.getElementById('qcExternalImageUrl').value = '';
+            document.getElementById('qcImgWrap').style.display = 'none';
+
+            const banner = document.getElementById('qcLookupBanner');
+            banner.style.color = '#38bdf8';
+            banner.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Código nuevo. Buscando nombre y foto en catálogos online...';
+
+            await ensureCatalogMetadata();
+
+            try {
+                const res = await fetch(`/Mobile/LookupBarcode?barcode=${encodeURIComponent(code)}`, { headers: getMobileHeaders() });
+                if (res.ok) {
+                    const d = await res.json();
+                    if (d.found) {
+                        document.getElementById('qcName').value = d.name || '';
+                        if (d.imageUrl) {
+                            document.getElementById('qcExternalImageUrl').value = d.imageUrl;
+                            document.getElementById('qcImgPreview').src = d.imageUrl;
+                            document.getElementById('qcImgWrap').style.display = 'block';
+                        }
+                        banner.style.color = '#34d399';
+                        banner.innerHTML = `<i class="fa-solid fa-wand-magic-sparkles"></i> Autocompletado desde <strong>${d.source}</strong>. Solo completá el precio y guardá.`;
+                        document.getElementById('qcPrice').focus();
+                    } else {
+                        banner.style.color = '#fbbf24';
+                        banner.innerHTML = '<i class="fa-solid fa-circle-info"></i> No figuraba en bases públicas. Completá el nombre y precio para darlo de alta.';
+                        document.getElementById('qcName').focus();
+                    }
+                }
+            } catch {
+                banner.style.color = '#94a3b8';
+                banner.innerHTML = 'Completá los datos para dar de alta este artículo.';
+            }
+        }
+
+        async function submitQuickCreateProduct() {
+            const name = (document.getElementById('qcName').value || '').trim();
+            const price = parseFloat(document.getElementById('qcPrice').value) || 0;
+            if (!name) { toast('Ingresá el nombre del producto', 'warning'); return; }
+            if (price <= 0) { toast('Ingresá un precio mayor a $0', 'warning'); return; }
+
+            const btn = document.getElementById('btnQuickCreateSave');
+            btn.disabled = true;
+            btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Guardando...';
+
+            try {
+                const res = await fetch('/Mobile/QuickCreateProduct', {
+                    method: 'POST',
+                    headers: getMobileHeaders({ 'Content-Type': 'application/json' }),
+                    body: JSON.stringify({
+                        barcode: (document.getElementById('qcBarcode').value || '').trim(),
+                        name,
+                        subCategoryId: parseInt(document.getElementById('qcSubCategoryId').value || '0', 10) || null,
+                        baseCost: parseFloat(document.getElementById('qcCost').value) || 0,
+                        price,
+                        initialStock: parseFloat(document.getElementById('qcStock').value) || 0,
+                        externalImageUrl: document.getElementById('qcExternalImageUrl').value || null,
+                        branchId: activeBranchId,
+                        operatorName
+                    })
+                });
+                const d = await res.json();
+                if (res.ok && d.success) {
+                    toast(d.message, 'success');
+                    document.getElementById('quickCreateCard').style.display = 'none';
+                    await handleScannedOrSelected(d.barcode);
+                } else {
+                    Swal.fire('Error', d.message || 'No se pudo crear el producto.', 'error');
+                }
+            } catch {
+                Swal.fire('Error', 'Sin conexión con el servidor.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '<i class="fa-solid fa-check"></i> Crear Producto en GestionQ';
             }
         }
 
@@ -900,7 +1115,10 @@ else
             }
         }
 
-        loadBranches();
+        (async function bootstrapPda() {
+            await loadDeviceProfile();
+            await loadBranches();
+        })();
     </script>
 }
 </body>

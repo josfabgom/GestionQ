@@ -39,10 +39,19 @@
     <!-- Escáner Móvil -->
     <a href="javascript:void(0);" onclick="showMobileScannerQR()" class="settings-card">
         <span class="settings-card-icon" style="color: #10b981;">
-            <i class="fa-solid fa-mobile-screen"></i>
+            <i class="fa-solid fa-qrcode"></i>
         </span>
         <div class="settings-card-title">Escáner Móvil (QR)</div>
-        <div class="settings-card-desc">Mostrar un código QR para vincular rápidamente el celular como escáner de góndola.</div>
+        <div class="settings-card-desc">Mostrar código QR para vincular rápidamente un nuevo celular como escáner de góndola.</div>
+    </a>
+
+    <!-- Gestión de Celulares Conectados -->
+    <a asp-controller="Mobile" asp-action="Devices" class="settings-card">
+        <span class="settings-card-icon" style="color: #38bdf8;">
+            <i class="fa-solid fa-mobile-screen-button"></i>
+        </span>
+        <div class="settings-card-title">Celulares Conectados</div>
+        <div class="settings-card-desc">Ver teléfonos vinculados en línea, asignar permisos (stock, precios, etiquetas), fijar sucursal o bloquear equipos.</div>
     </a>
 
     <!-- Configuración Mercado Pago -->
@@ -223,6 +232,9 @@
                     <p style="font-size: 0.82em; color: var(--text-muted); word-break: break-all;">URL: <b style="color: ${isSecure ? '#10b981' : '#f59e0b'};">${targetUrl}</b></p>
                     ${!isSecure ? `<p style="color: #ef4444; font-size: 0.78em; margin-top: 6px;">⚠️ Túnel HTTPS aún iniciando o sin internet${data.error ? ': ' + data.error : ''}. Usando IP local.</p>` : ''}
                     <div style="margin-top: 12px; display:flex; gap:0.5rem; justify-content:center; flex-wrap:wrap;">
+                        <a href="/Mobile/Devices" class="btn-primary btn-sm" style="font-size:0.78rem; text-decoration:none;">
+                            <i class="fa-solid fa-mobile-screen-button"></i> Administrar Celulares
+                        </a>
                         <button type="button" onclick="restartMobileTunnel()" class="btn-secondary btn-sm" style="font-size:0.78rem;">
                             <i class="fa-solid fa-arrows-rotate"></i> Reiniciar Túnel
                         </button>

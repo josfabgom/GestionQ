@@ -22,12 +22,18 @@ namespace GestionQ.Web.Controllers
         private readonly IWebHostEnvironment _env;
         private readonly IConfiguration _config;
         private readonly GestionQ.Infrastructure.Data.ApplicationDbContext _context;
+        private readonly GestionQ.Web.Services.ITunnelStateService _tunnelState;
 
-        public ConfigurationController(IWebHostEnvironment env, IConfiguration config, GestionQ.Infrastructure.Data.ApplicationDbContext context)
+        public ConfigurationController(
+            IWebHostEnvironment env,
+            IConfiguration config,
+            GestionQ.Infrastructure.Data.ApplicationDbContext context,
+            GestionQ.Web.Services.ITunnelStateService tunnelState)
         {
             _env = env;
             _config = config;
             _context = context;
+            _tunnelState = tunnelState;
         }
 
         public IActionResult Index()
@@ -57,13 +63,17 @@ namespace GestionQ.Web.Controllers
                 CompanyIIBB = _config["CompanyInfo:IIBB"] ?? "",
                 JDataGateFolderPath = _config["Scale:JDataGateFolderPath"] ?? @"C:\JDataGate\IN\",
                 UITheme = _config["UI:Theme"] ?? "violet",
-                NgrokAuthToken = _config["Ngrok:AuthToken"] ?? "",
-                NgrokDomain = _config["Ngrok:Domain"] ?? "",
                 VpsSyncUrl = _config["VpsSyncUrl"] ?? "https://tudominio.com/api/sync",
                 DashboardApiKey = _config["ApiKey"] ?? ""
             };
 
             var settingsDict = _context.SystemSettings.ToDictionary(s => s.Key, s => s.Value);
+
+            model.CloudflareTunnelToken = settingsDict.GetValueOrDefault("Cloudflare_TunnelToken", "");
+            model.CloudflarePublicDomain = settingsDict.GetValueOrDefault("Cloudflare_PublicDomain", "");
+            ViewBag.TunnelUrl = _tunnelState.CurrentUrl;
+            ViewBag.TunnelStatus = _tunnelState.Status;
+            ViewBag.TunnelProvider = _tunnelState.Provider;
 
             model.SmtpHost = settingsDict.GetValueOrDefault("SmtpHost", "");
             model.SmtpPort = settingsDict.GetValueOrDefault("SmtpPort", "587");
@@ -420,8 +430,8 @@ namespace GestionQ.Web.Controllers
             ModelState.Remove("NextInternalSupplierNumber");
             ModelState.Remove("JDataGateFolderPath");
             ModelState.Remove("UITheme");
-            ModelState.Remove("NgrokAuthToken");
-            ModelState.Remove("NgrokDomain");
+            ModelState.Remove("CloudflareTunnelToken");
+            ModelState.Remove("CloudflarePublicDomain");
 
             if (!ModelState.IsValid)
             {
@@ -543,32 +553,33 @@ namespace GestionQ.Web.Controllers
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public async Task<IActionResult> UpdateNgrokSettings(ConfigurationViewModel model)
+        public async Task<IActionResult> UpdateTunnelSettings(ConfigurationViewModel model)
         {
             try
             {
-                var appSettingsPath = Path.Combine(_env.ContentRootPath, "appsettings.json");
-                var json = await System.IO.File.ReadAllTextAsync(appSettingsPath);
-                var node = JsonNode.Parse(json);
-                if (node != null)
+                async Task UpsertAsync(string key, string value, string desc)
                 {
-                    if (node["Ngrok"] == null)
-                    {
-                        node["Ngrok"] = new JsonObject();
-                    }
-                    node["Ngrok"]!["AuthToken"] = model.NgrokAuthToken ?? "";
-                    node["Ngrok"]!["Domain"] = model.NgrokDomain ?? "";
-
-                    var options = new JsonSerializerOptions { WriteIndented = true };
-                    await System.IO.File.WriteAllTextAsync(appSettingsPath, node.ToJsonString(options));
+                    var s = await _context.SystemSettings.FirstOrDefaultAsync(x => x.Key == key);
+                    if (s == null)
+                        _context.SystemSettings.Add(new SystemSetting { Key = key, Value = value, Description = desc });
+                    else
+                        s.Value = value;
                 }
 
-                TempData["SuccessMessage"] = "La configuración del Escáner (Ngrok) se actualizó correctamente. Reinicia el servidor para aplicar el túnel.";
+                await UpsertAsync("Cloudflare_TunnelToken", (model.CloudflareTunnelToken ?? "").Trim(), "Token de Cloudflare Named Tunnel (opcional)");
+                await UpsertAsync("Cloudflare_PublicDomain", (model.CloudflarePublicDomain ?? "").Trim(), "Dominio público de Cloudflare Named Tunnel (opcional)");
+                await _context.SaveChangesAsync();
+
+                await _tunnelState.RestartAsync();
+
+                TempData["SuccessMessage"] = string.IsNullOrWhiteSpace(model.CloudflareTunnelToken)
+                    ? "Túnel reiniciado en modo Cloudflare Quick Tunnel automático (gratuito)."
+                    : "Configuración de Cloudflare Named Tunnel guardada y túnel reiniciado.";
                 return RedirectToAction(nameof(SystemSettings));
             }
             catch (Exception ex)
             {
-                TempData["ErrorMessage"] = "Ocurrió un error al guardar la configuración de Ngrok: " + ex.Message;
+                TempData["ErrorMessage"] = "Ocurrió un error al guardar la configuración del túnel: " + ex.Message;
                 return RedirectToAction(nameof(SystemSettings));
             }
         }

@@ -49,11 +49,12 @@
                         <div class="form-group">
                             <label asp-for="Barcode" class="control-label"></label>
                             <div style="display: flex; gap: 0.5rem;">
-                                <input asp-for="Barcode" class="form-control" />
+                                <input asp-for="Barcode" id="Barcode" class="form-control" />
                                 <button type="button" class="btn-secondary" id="btnGenerateBarcode" title="Generar Código de Barras">
                                     <i class="fas fa-barcode"></i>
                                 </button>
                             </div>
+                            <div id="barcodeDuplicateStatus" style="font-size: 0.78rem; margin-top: 4px; display: none;"></div>
                             <span asp-validation-for="Barcode" style="color: #ef4444; font-size: 0.8rem;"></span>
                         </div>
                     </div>
@@ -676,7 +677,125 @@
             document.getElementById('WizardProfitMargin').value = document.getElementById('ProfitMargin').value || "0.0";
             document.getElementById('WizardInternalTax').value = document.getElementById('InternalTax').value || "0.00";
             calculateWizard();
-            setTimeout(calculateAllPresRows, 500); 
+            setTimeout(calculateAllPresRows, 500);
+
+            const currentProductId = @Model.Id;
+            let editBarcodeDuplicate = false;
+
+            async function validateEditMainBarcode() {
+                const input = document.getElementById('Barcode');
+                const statusEl = document.getElementById('barcodeDuplicateStatus');
+                const code = (input?.value || '').trim();
+                if (!code) {
+                    editBarcodeDuplicate = false;
+                    if (input) input.style.borderColor = '';
+                    if (statusEl) { statusEl.style.display = 'none'; statusEl.innerHTML = ''; }
+                    return false;
+                }
+                const presInputs = Array.from(document.querySelectorAll('input[name$="].Barcode"]'));
+                const sameAsPres = presInputs.some(p => (p.value || '').trim().toLowerCase() === code.toLowerCase());
+                if (sameAsPres) {
+                    editBarcodeDuplicate = true;
+                    input.style.borderColor = '#ef4444';
+                    statusEl.style.display = 'block';
+                    statusEl.style.color = '#ef4444';
+                    statusEl.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Este código coincide con una presentación de este mismo artículo.';
+                    return true;
+                }
+                try {
+                    const res = await fetch(`/Products/CheckBarcode?barcode=${encodeURIComponent(code)}&excludeProductId=${currentProductId}`);
+                    const d = await res.json();
+                    if (d.exists) {
+                        editBarcodeDuplicate = true;
+                        input.style.borderColor = '#ef4444';
+                        statusEl.style.display = 'block';
+                        statusEl.style.color = '#ef4444';
+                        statusEl.innerHTML = `<i class="fa-solid fa-triangle-exclamation"></i> ${d.message} <a href="/Products/Edit/${d.existingId}" style="color:var(--accent); font-weight:700;">Ver artículo</a>`;
+                        return true;
+                    } else {
+                        editBarcodeDuplicate = false;
+                        input.style.borderColor = '';
+                        statusEl.style.display = 'none';
+                        statusEl.innerHTML = '';
+                        return false;
+                    }
+                } catch {
+                    return false;
+                }
+            }
+
+            async function validatePresentationBarcodes() {
+                const mainCode = (document.getElementById('Barcode')?.value || '').trim().toLowerCase();
+                const presInputs = Array.from(document.querySelectorAll('input[name$="].Barcode"]'));
+                const seen = new Set();
+                for (const inp of presInputs) {
+                    const val = (inp.value || '').trim();
+                    inp.style.borderColor = '';
+                    inp.title = '';
+                    if (!val) continue;
+                    const low = val.toLowerCase();
+                    if (mainCode && low === mainCode) {
+                        inp.style.borderColor = '#ef4444';
+                        inp.title = 'Coincide con el código principal del artículo.';
+                        return `La presentación con código "${val}" coincide con el código principal del artículo.`;
+                    }
+                    if (seen.has(low)) {
+                        inp.style.borderColor = '#ef4444';
+                        inp.title = 'Código repetido en otra presentación.';
+                        return `El código "${val}" está repetido en más de una presentación.`;
+                    }
+                    seen.add(low);
+                    try {
+                        const res = await fetch(`/Products/CheckBarcode?barcode=${encodeURIComponent(val)}&excludeProductId=${currentProductId}`);
+                        const d = await res.json();
+                        if (d.exists) {
+                            inp.style.borderColor = '#ef4444';
+                            inp.title = d.message;
+                            return d.message;
+                        }
+                    } catch { }
+                }
+                return null;
+            }
+
+            document.getElementById('Barcode')?.addEventListener('blur', validateEditMainBarcode);
+            document.getElementById('Barcode')?.addEventListener('input', function () {
+                if (editBarcodeDuplicate) {
+                    editBarcodeDuplicate = false;
+                    this.style.borderColor = '';
+                }
+            });
+            document.getElementById('btnGenerateBarcode')?.addEventListener('click', function () {
+                editBarcodeDuplicate = false;
+                const inp = document.getElementById('Barcode');
+                if (inp) inp.style.borderColor = '';
+                const st = document.getElementById('barcodeDuplicateStatus');
+                if (st) st.style.display = 'none';
+            });
+
+            document.getElementById('presentationsBody')?.addEventListener('blur', function (e) {
+                if (e.target && e.target.name && e.target.name.endsWith('].Barcode')) {
+                    validatePresentationBarcodes().then(err => {
+                        if (err && typeof showToast === 'function') showToast(err, 'error');
+                    });
+                }
+            }, true);
+
+            document.querySelector('form[action*="Edit"]')?.addEventListener('submit', async function (e) {
+                e.preventDefault();
+                const mainDup = await validateEditMainBarcode();
+                if (mainDup) {
+                    if (typeof showToast === 'function') showToast('No se puede guardar: el código de barras ya pertenece a otro artículo.', 'error');
+                    document.getElementById('Barcode')?.focus();
+                    return;
+                }
+                const presErr = await validatePresentationBarcodes();
+                if (presErr) {
+                    if (typeof showToast === 'function') showToast(presErr, 'error');
+                    return;
+                }
+                this.submit();
+            });
         });
 </script>
 }

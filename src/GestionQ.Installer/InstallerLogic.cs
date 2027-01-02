@@ -51,7 +51,7 @@ namespace GestionQ.Installer
 
                 try
                 {
-                    var procsToKill = new[] { "GestionQ.ServerMonitor", "GestionQ.CajaPOS", "GestionQ.Desktop", "ngrok", "GestionQ.Web" };
+                    var procsToKill = new[] { "GestionQ.ServerMonitor", "GestionQ.CajaPOS", "GestionQ.Desktop", "cloudflared", "GestionQ.Web" };
                     foreach (var procName in procsToKill)
                     {
                         var processes = Process.GetProcessesByName(procName);
@@ -140,7 +140,7 @@ namespace GestionQ.Installer
                 if (!IsClientOnly) { StopService(); }
                 try
                 {
-                    var procsToKill = new[] { "GestionQ.ServerMonitor", "GestionQ.CajaPOS", "GestionQ.Desktop", "ngrok", "GestionQ.Web" }; foreach (var procName in procsToKill) { var processes = Process.GetProcessesByName(procName);
+                    var procsToKill = new[] { "GestionQ.ServerMonitor", "GestionQ.CajaPOS", "GestionQ.Desktop", "cloudflared", "GestionQ.Web" }; foreach (var procName in procsToKill) { var processes = Process.GetProcessesByName(procName);
                     foreach (var p in processes) { p.Kill(); p.WaitForExit(2000); } }
                 }
                 catch { }

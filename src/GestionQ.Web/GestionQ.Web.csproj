@@ -27,9 +27,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Content Include="ngrok.exe" Condition="Exists('ngrok.exe')">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Content>
     <Content Include="cloudflared.exe" Condition="Exists('cloudflared.exe')">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </Content>

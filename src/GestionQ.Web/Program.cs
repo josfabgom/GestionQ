@@ -32,6 +32,7 @@ builder.Services.AddScoped<GestionQ.Web.Services.IEntityRoleService, GestionQ.We
 builder.Services.AddScoped<GestionQ.Web.Services.ICashFlowService, GestionQ.Web.Services.CashFlowService>();
 builder.Services.AddScoped<GestionQ.Web.Services.IAuditService, GestionQ.Web.Services.AuditService>();
 builder.Services.AddSingleton<GestionQ.Web.Services.IDatabaseBackupService, GestionQ.Web.Services.DatabaseBackupService>();
+builder.Services.AddHttpClient<GestionQ.Web.Services.IBarcodeLookupService, GestionQ.Web.Services.BarcodeLookupService>();
 builder.Services.AddHttpClient<IElectronicInvoicingService, ArcaElectronicInvoicingService>();
 builder.Services.AddScoped<IScaleService, KretzJDataGateService>();
 builder.Services.AddHttpClient<IMercadoPagoService, MercadoPagoService>();

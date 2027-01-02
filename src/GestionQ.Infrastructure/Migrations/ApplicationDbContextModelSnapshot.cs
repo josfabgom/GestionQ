@@ -840,6 +840,73 @@ namespace GestionQ.Infrastructure.Migrations
                     b.ToTable("MercadoPagoConfigs");
                 });
 
+            modelBuilder.Entity("GestionQ.Domain.Entities.MobileDevice", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("BranchId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("CanAdjustStock")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanPrintLabels")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("CanUpdatePrices")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("DeviceModel")
+                        .HasMaxLength(120)
+                        .HasColumnType("nvarchar(120)");
+
+                    b.Property<string>("DeviceToken")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<bool>("IsBlocked")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("LastIpAddress")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTime>("LastSeenAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("LockBranch")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("OperatorName")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("PairedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ScansCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BranchId");
+
+                    b.HasIndex("DeviceToken")
+                        .IsUnique();
+
+                    b.ToTable("MobileDevices");
+                });
+
             modelBuilder.Entity("GestionQ.Domain.Entities.PaymentMethod", b =>
                 {
                     b.Property<int>("Id")
@@ -1181,6 +1248,10 @@ namespace GestionQ.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Barcode")
+                        .IsUnique()
+                        .HasFilter("[Barcode] IS NOT NULL AND [Barcode] <> ''");
+
                     b.HasIndex("SubCategoryId");
 
                     b.HasIndex("VatRateId");
@@ -1265,6 +1336,10 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasColumnType("decimal(18,2)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Barcode")
+                        .IsUnique()
+                        .HasFilter("[Barcode] IS NOT NULL AND [Barcode] <> ''");
 
                     b.HasIndex("ProductId");
 
@@ -2802,6 +2877,16 @@ namespace GestionQ.Infrastructure.Migrations
                         .HasForeignKey("PointOfSaleId");
 
                     b.Navigation("PointOfSale");
+                });
+
+            modelBuilder.Entity("GestionQ.Domain.Entities.MobileDevice", b =>
+                {
+                    b.HasOne("GestionQ.Domain.Entities.Branch", "Branch")
+                        .WithMany()
+                        .HasForeignKey("BranchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Branch");
                 });
 
             modelBuilder.Entity("GestionQ.Domain.Entities.PaymentReceipt", b =>

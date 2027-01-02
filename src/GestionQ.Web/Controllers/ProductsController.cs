@@ -20,17 +20,103 @@ namespace GestionQ.Web.Controllers
         private readonly IWebHostEnvironment _env;
         private readonly IBranchContextService _branchContext;
         private readonly IStockService _stockService;
+        private readonly IBarcodeLookupService _barcodeLookup;
 
         public ProductsController(
             ApplicationDbContext context,
             IWebHostEnvironment env,
             IBranchContextService branchContext,
-            IStockService stockService)
+            IStockService stockService,
+            IBarcodeLookupService barcodeLookup)
         {
             _context = context;
             _env = env;
             _branchContext = branchContext;
             _stockService = stockService;
+            _barcodeLookup = barcodeLookup;
+        }
+
+        private async Task<(bool Exists, int? ProductId, string? ProductName, string? Message)> FindBarcodeConflictAsync(string? barcode, int? excludeProductId = null)
+        {
+            string clean = (barcode ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(clean))
+                return (false, null, null, null);
+
+            var existing = await _context.Products
+                .AsNoTracking()
+                .Where(p => (!excludeProductId.HasValue || p.Id != excludeProductId.Value)
+                         && (p.Barcode == clean || p.InternalCode.ToString() == clean))
+                .Select(p => new { p.Id, p.Name, p.InternalCode })
+                .FirstOrDefaultAsync();
+
+            if (existing != null)
+            {
+                return (true, existing.Id, existing.Name,
+                    $"El código de barras \"{clean}\" ya pertenece al artículo \"{existing.Name}\" (#{existing.InternalCode:D5}).");
+            }
+
+            var existingPres = await _context.ProductPresentations
+                .AsNoTracking()
+                .Include(pr => pr.Product)
+                .Where(pr => (!excludeProductId.HasValue || pr.ProductId != excludeProductId.Value)
+                          && pr.Barcode == clean)
+                .Select(pr => new { pr.ProductId, pr.Name, ProductName = pr.Product != null ? pr.Product.Name : pr.Name })
+                .FirstOrDefaultAsync();
+
+            if (existingPres != null)
+            {
+                return (true, existingPres.ProductId, existingPres.ProductName,
+                    $"El código de barras \"{clean}\" ya pertenece a la presentación \"{existingPres.Name}\" de \"{existingPres.ProductName}\".");
+            }
+
+            return (false, null, null, null);
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> CheckBarcode(string? barcode, int? excludeProductId = null)
+        {
+            var conflict = await FindBarcodeConflictAsync(barcode, excludeProductId);
+            return Json(new
+            {
+                exists = conflict.Exists,
+                existingId = conflict.ProductId,
+                existingName = conflict.ProductName,
+                message = conflict.Message
+            });
+        }
+
+        [HttpGet]
+        public async Task<IActionResult> LookupBarcode(string barcode)
+        {
+            string clean = (barcode ?? string.Empty).Trim();
+            if (string.IsNullOrWhiteSpace(clean))
+                return Json(new { found = false, message = "Ingresá un código de barras." });
+
+            var conflict = await FindBarcodeConflictAsync(clean);
+            if (conflict.Exists)
+            {
+                return Json(new
+                {
+                    existsLocally = true,
+                    existingId = conflict.ProductId,
+                    existingName = conflict.ProductName,
+                    message = conflict.Message
+                });
+            }
+
+            var ext = await _barcodeLookup.LookupExternalAsync(clean);
+            return Json(new
+            {
+                existsLocally = false,
+                found = ext.Found,
+                barcode = ext.Barcode,
+                name = ext.Name,
+                brand = ext.Brand,
+                quantity = ext.Quantity,
+                categoryHint = ext.CategoryHint,
+                imageUrl = ext.ImageUrl,
+                source = ext.Source
+            });
         }
 
         [HttpGet]
@@ -193,7 +279,8 @@ namespace GestionQ.Web.Controllers
                 int checkDigit = (10 - (sum % 10)) % 10;
                 barcode = baseCode + checkDigit.ToString();
                 
-                exists = await _context.Products.AnyAsync(p => p.Barcode == barcode);
+                exists = await _context.Products.AnyAsync(p => p.Barcode == barcode || p.InternalCode.ToString() == barcode)
+                      || await _context.ProductPresentations.AnyAsync(pr => pr.Barcode == barcode);
             }
             return Ok(new { barcode });
         }
@@ -211,15 +298,16 @@ namespace GestionQ.Web.Controllers
         [ValidateAntiForgeryToken]
         public async Task<IActionResult> Create(ProductViewModel model)
         {
+            model.Barcode = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim();
+
             if (ModelState.IsValid)
             {
                 if (!string.IsNullOrEmpty(model.Barcode))
                 {
-                    bool exists = await _context.Products.AnyAsync(p => p.Barcode == model.Barcode || p.InternalCode.ToString() == model.Barcode) ||
-                                  await _context.ProductPresentations.AnyAsync(p => p.Barcode == model.Barcode);
-                    if (exists)
+                    var conflict = await FindBarcodeConflictAsync(model.Barcode);
+                    if (conflict.Exists)
                     {
-                        ModelState.AddModelError("Barcode", "El código de barras ya pertenece a otro producto o presentación.");
+                        ModelState.AddModelError("Barcode", conflict.Message ?? "El código de barras ya pertenece a otro artículo o presentación.");
                     }
                 }
 
@@ -263,9 +351,36 @@ namespace GestionQ.Web.Controllers
                         }
                         product.ImageUrl = $"/images/products/{fileName}";
                     }
+                    else if (!string.IsNullOrWhiteSpace(model.ImageUrl))
+                    {
+                        var savedImg = await _barcodeLookup.DownloadProductImageAsync(model.ImageUrl, _env.WebRootPath, product.InternalCode);
+                        if (!string.IsNullOrEmpty(savedImg))
+                        {
+                            product.ImageUrl = savedImg;
+                        }
+                    }
 
-                    _context.Add(product);
-                    await _context.SaveChangesAsync();
+                    try
+                    {
+                        _context.Add(product);
+                        await _context.SaveChangesAsync();
+                    }
+                    catch (DbUpdateException)
+                    {
+                        ModelState.AddModelError("Barcode", "No se pudo guardar: el código de barras ya está registrado en otro artículo.");
+                        ViewBag.Categories = await _context.Categories.ToListAsync();
+                        ViewBag.VatRates = await _context.VatRates.Where(v => v.IsActive).ToListAsync();
+                        if (model.SubCategoryId.HasValue)
+                        {
+                            var subErr = await _context.SubCategories.FindAsync(model.SubCategoryId);
+                            if (subErr != null)
+                            {
+                                ViewBag.SelectedCategoryId = subErr.CategoryId;
+                                ViewBag.SubCategories = await _context.SubCategories.Where(s => s.CategoryId == subErr.CategoryId).ToListAsync();
+                            }
+                        }
+                        return View(model);
+                    }
 
                     int effectiveBranchId = await _branchContext.GetEffectiveWriteBranchIdAsync();
                     await _stockService.EnsureProductInAllBranchesAsync(
@@ -406,15 +521,23 @@ namespace GestionQ.Web.Controllers
         {
             if (id != model.Id) return NotFound();
 
+            model.Barcode = string.IsNullOrWhiteSpace(model.Barcode) ? null : model.Barcode.Trim();
+            if (model.Presentations != null)
+            {
+                foreach (var pres in model.Presentations)
+                {
+                    pres.Barcode = (pres.Barcode ?? string.Empty).Trim();
+                }
+            }
+
             if (ModelState.IsValid)
             {
                 if (!string.IsNullOrEmpty(model.Barcode))
                 {
-                    bool exists = await _context.Products.AnyAsync(p => p.Id != id && (p.Barcode == model.Barcode || p.InternalCode.ToString() == model.Barcode)) ||
-                                  await _context.ProductPresentations.AnyAsync(p => p.ProductId != id && p.Barcode == model.Barcode);
-                    if (exists)
+                    var conflict = await FindBarcodeConflictAsync(model.Barcode, id);
+                    if (conflict.Exists)
                     {
-                        ModelState.AddModelError("Barcode", "El código de barras ya pertenece a otro producto o presentación.");
+                        ModelState.AddModelError("Barcode", conflict.Message ?? "El código de barras ya pertenece a otro artículo o presentación.");
                     }
                 }
 
@@ -431,28 +554,27 @@ namespace GestionQ.Web.Controllers
                     {
                         if (!string.IsNullOrEmpty(pres.Barcode))
                         {
-                            bool presExistsDb = await _context.Products.AnyAsync(p => p.Id != id && (p.Barcode == pres.Barcode || p.InternalCode.ToString() == pres.Barcode)) ||
-                                                await _context.ProductPresentations.AnyAsync(p => p.ProductId != id && p.Barcode == pres.Barcode);
-                            if (presExistsDb)
+                            var presConflict = await FindBarcodeConflictAsync(pres.Barcode, id);
+                            if (presConflict.Exists)
                             {
-                                ModelState.AddModelError("", $"El código de barras {pres.Barcode} de la presentación '{pres.Name}' ya existe en otro producto.");
+                                ModelState.AddModelError("", $"Presentación '{pres.Name}': {presConflict.Message}");
                             }
-                            
-                            if (model.Barcode == pres.Barcode)
+
+                            if (!string.IsNullOrEmpty(model.Barcode) && string.Equals(model.Barcode, pres.Barcode, StringComparison.OrdinalIgnoreCase))
                             {
                                 ModelState.AddModelError("", $"La presentación '{pres.Name}' tiene el mismo código de barras que el producto principal.");
                             }
                         }
                     }
-                    
+
                     var duplicatePresBarcodes = model.Presentations
                         .Where(p => !string.IsNullOrEmpty(p.Barcode))
-                        .GroupBy(p => p.Barcode)
+                        .GroupBy(p => p.Barcode, StringComparer.OrdinalIgnoreCase)
                         .Where(g => g.Count() > 1)
                         .Select(g => g.Key)
                         .ToList();
-                        
-                    foreach(var dup in duplicatePresBarcodes)
+
+                    foreach (var dup in duplicatePresBarcodes)
                     {
                         ModelState.AddModelError("", $"El código de barras {dup} está repetido en múltiples presentaciones.");
                     }
@@ -593,6 +715,22 @@ namespace GestionQ.Web.Controllers
                 {
                     if (!ProductExists(model.Id)) return NotFound();
                     else throw;
+                }
+                catch (DbUpdateException)
+                {
+                    ModelState.AddModelError("Barcode", "No se pudo actualizar: el código de barras ya está registrado en otro artículo o presentación.");
+                    ViewBag.Categories = await _context.Categories.ToListAsync();
+                    ViewBag.VatRates = await _context.VatRates.Where(v => v.IsActive).ToListAsync();
+                    if (model.SubCategoryId.HasValue)
+                    {
+                        var subErr = await _context.SubCategories.FindAsync(model.SubCategoryId);
+                        if (subErr != null)
+                        {
+                            ViewBag.SelectedCategoryId = subErr.CategoryId;
+                            ViewBag.SubCategories = await _context.SubCategories.Where(s => s.CategoryId == subErr.CategoryId).ToListAsync();
+                        }
+                    }
+                    return View(model);
                 }
                 return RedirectToAction(nameof(Index));
                 }
@@ -884,9 +1022,30 @@ namespace GestionQ.Web.Controllers
                             .GroupBy(p => p.SupplierCode)
                             .ToDictionary(g => g.Key, g => g.First());
 
+                        var allExistingBarcodes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+                        foreach (var pb in await _context.Products.AsNoTracking()
+                            .Where(p => p.Barcode != null && p.Barcode != "")
+                            .Select(p => new { p.Id, p.Barcode })
+                            .ToListAsync())
+                        {
+                            var bTrim = pb.Barcode!.Trim();
+                            if (!string.IsNullOrEmpty(bTrim)) allExistingBarcodes[bTrim] = pb.Id;
+                        }
+                        foreach (var prb in await _context.ProductPresentations.AsNoTracking()
+                            .Where(pr => pr.Barcode != null && pr.Barcode != "")
+                            .Select(pr => new { pr.ProductId, pr.Barcode })
+                            .ToListAsync())
+                        {
+                            var bTrim = prb.Barcode.Trim();
+                            if (!string.IsNullOrEmpty(bTrim)) allExistingBarcodes[bTrim] = prb.ProductId;
+                        }
+
                         var allCategories = await _context.Categories.Include(c => c.SubCategories).ToListAsync();
+                        int skippedDuplicateBarcodes = 0;
+                        var duplicateSamples = new List<string>();
 
                         int maxInternalCode = await _context.Products.AnyAsync() ? await _context.Products.MaxAsync(p => p.InternalCode) : 0;
+                        int tempNewIdCounter = -1;
                         foreach (DataRow row in table.Rows)
                         {
                             string GetRowValue(GestionQ.Web.Models.ColumnMapping col)
@@ -928,7 +1087,8 @@ namespace GestionQ.Web.Controllers
 
                             decimal price = ParseDecimal(GetRowValue(priceCol));
                             decimal stock = ParseDecimal(GetRowValue(stockCol));
-                            string barcode = GetRowValue(barcodeCol);
+                            string? rawBarcode = GetRowValue(barcodeCol);
+                            string? barcode = string.IsNullOrWhiteSpace(rawBarcode) ? null : rawBarcode.Trim();
 
                             string catName = GetRowValue(categoryNameCol)?.Trim();
                             string subCatName = GetRowValue(subCategoryNameCol)?.Trim();
@@ -1001,7 +1161,22 @@ namespace GestionQ.Web.Controllers
                                 if (nameCol != null) product.Name = name;
                                 if (priceCol != null) product.Price = price;
                                 if (stockCol != null) product.Stock = stock;
-                                if (barcodeCol != null) product.Barcode = barcode;
+                                if (barcodeCol != null)
+                                {
+                                    if (!string.IsNullOrEmpty(barcode) && allExistingBarcodes.TryGetValue(barcode, out int ownerId) && ownerId != product.Id)
+                                    {
+                                        skippedDuplicateBarcodes++;
+                                        if (duplicateSamples.Count < 8) duplicateSamples.Add($"{barcode} ({name})");
+                                    }
+                                    else
+                                    {
+                                        if (!string.IsNullOrWhiteSpace(product.Barcode))
+                                            allExistingBarcodes.Remove(product.Barcode.Trim());
+                                        product.Barcode = barcode;
+                                        if (!string.IsNullOrEmpty(barcode))
+                                            allExistingBarcodes[barcode] = product.Id;
+                                    }
+                                }
                                 
                                 if (isActiveCol != null) product.IsActive = ParseBool(GetRowValue(isActiveCol), product.IsActive);
                                 if (assignedSubCategory != null) product.SubCategory = assignedSubCategory;
@@ -1031,6 +1206,14 @@ namespace GestionQ.Web.Controllers
                             }
                             else
                             {
+                                // Evitar crear artículo con código de barras duplicado (en BD o en el mismo Excel)
+                                if (!string.IsNullOrEmpty(barcode) && allExistingBarcodes.ContainsKey(barcode))
+                                {
+                                    skippedDuplicateBarcodes++;
+                                    if (duplicateSamples.Count < 8) duplicateSamples.Add($"{barcode} ({name})");
+                                    continue;
+                                }
+
                                 // Create
                                 maxInternalCode++;
                                 product = new Product
@@ -1053,6 +1236,10 @@ namespace GestionQ.Web.Controllers
                                     SubCategory = assignedSubCategory
                                 };
                                 _context.Products.Add(product);
+                                if (!string.IsNullOrEmpty(barcode))
+                                {
+                                    allExistingBarcodes[barcode] = tempNewIdCounter--;
+                                }
                                 
                                 isNew = true;
                                 newProducts++;
@@ -1079,6 +1266,11 @@ namespace GestionQ.Web.Controllers
                         }
 
                         TempData["Success"] = $"Importación finalizada. Se crearon {newProducts} productos y se actualizaron {updatedProducts} productos.";
+                        if (skippedDuplicateBarcodes > 0)
+                        {
+                            string sampleText = duplicateSamples.Count > 0 ? $" Ejemplos: {string.Join(", ", duplicateSamples)}." : "";
+                            TempData["Warning"] = $"Se omitieron {skippedDuplicateBarcodes} código(s) de barras duplicados porque ya pertenecen a otro artículo.{sampleText}";
+                        }
                     }
                     catch (Exception ex)
                     {

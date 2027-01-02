@@ -401,27 +401,37 @@
         </form>
     </div>
 
-    <!-- Configuración Ngrok -->
+    <!-- Configuración Túnel HTTPS (Cloudflare Tunnel) -->
     <div class="glass-panel" style="padding: 1.5rem;">
-        <form asp-action="UpdateNgrokSettings" method="post">
-            <h3 style="margin-top:0; color: #818cf8; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
-                <i class="fa-solid fa-mobile-screen"></i> Escáner Móvil (Ngrok)
+        <form asp-action="UpdateTunnelSettings" method="post">
+            <h3 style="margin-top:0; color: #38bdf8; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 0.5rem;">
+                <i class="fa-solid fa-mobile-screen"></i> Escáner Móvil (Cloudflare Tunnel)
             </h3>
-            <p style="color: var(--text-muted); font-size: 0.9rem;">Configure el túnel seguro para conectar celulares. Requiere cuenta en ngrok.com.</p>
-            
-            <div class="form-group" style="margin-top: 1rem;">
-                <label class="control-label">Dominio Estático (Domain)</label>
-                <input asp-for="NgrokDomain" class="form-control" placeholder="ej: tu-negocio.ngrok-free.app" />
+            <p style="color: var(--text-muted); font-size: 0.88rem;">
+                Por defecto funciona con <strong>Cloudflare Quick Tunnel</strong> gratuito sin configurar nada.
+                Solo completá estos campos si querés asignar un <strong>dominio fijo permanente</strong> a este cliente (Named Tunnel).
+            </p>
+            @if (!string.IsNullOrWhiteSpace(ViewBag.TunnelUrl as string))
+            {
+                <div style="background: rgba(16,185,129,0.1); border: 1px solid rgba(16,185,129,0.3); border-radius: 8px; padding: 0.65rem 0.85rem; font-size: 0.82rem; margin-bottom: 0.85rem;">
+                    <strong style="color:#10b981;"><i class="fa-solid fa-circle-check"></i> Activo (@ViewBag.TunnelProvider):</strong>
+                    <span style="font-family: ui-monospace, monospace; word-break: break-all;">@ViewBag.TunnelUrl</span>
+                </div>
+            }
+
+            <div class="form-group" style="margin-top: 0.85rem;">
+                <label class="control-label">Dominio Público Fijo (Opcional)</label>
+                <input asp-for="CloudflarePublicDomain" class="form-control" placeholder="ej: cliente.tudominio.com (vacío = automático)" />
             </div>
-            
-            <div class="form-group" style="margin-top: 1rem;">
-                <label class="control-label">Token de Autenticación</label>
-                <input asp-for="NgrokAuthToken" class="form-control" type="password" placeholder="ej: 3GzWWk..." />
+
+            <div class="form-group" style="margin-top: 0.85rem;">
+                <label class="control-label">Token de Cloudflare Named Tunnel (Opcional)</label>
+                <input asp-for="CloudflareTunnelToken" class="form-control" type="password" placeholder="Dejar vacío para modo automático gratuito" />
             </div>
-            
+
             <div style="margin-top: 1.5rem; text-align: right;">
-                <button type="submit" class="btn-primary" style="padding: 0.6rem 1.2rem; background-color: #6366f1; border-color: #6366f1;">
-                    <i class="fa-solid fa-satellite-dish"></i> Guardar Túnel
+                <button type="submit" class="btn-primary" style="padding: 0.6rem 1.2rem; background-color: #0ea5e9; border-color: #0ea5e9;">
+                    <i class="fa-solid fa-satellite-dish"></i> Guardar y Reiniciar Túnel
                 </button>
             </div>
         </form>

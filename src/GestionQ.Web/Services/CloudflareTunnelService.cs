@@ -1,10 +1,14 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using GestionQ.Infrastructure.Data;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -28,6 +32,7 @@ namespace GestionQ.Web.Services
         private const string OfficialDownloadUrl =
             "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe";
 
+        private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<CloudflareTunnelService> _logger;
         private readonly object _sync = new();
         private Process? _process;
@@ -36,11 +41,14 @@ namespace GestionQ.Web.Services
 
         public string CurrentUrl { get; private set; } = string.Empty;
         public string Status { get; private set; } = "starting";
-        public string Provider => "Cloudflare Tunnel";
+        public string Provider { get; private set; } = "Cloudflare Quick Tunnel";
         public string? LastError { get; private set; }
 
-        public CloudflareTunnelService(ILogger<CloudflareTunnelService> logger)
+        public CloudflareTunnelService(
+            IServiceProvider serviceProvider,
+            ILogger<CloudflareTunnelService> logger)
         {
+            _serviceProvider = serviceProvider;
             _logger = logger;
         }
 
@@ -60,22 +68,38 @@ namespace GestionQ.Web.Services
             await Task.Delay(300);
         }
 
+        private async Task<(string? Token, string? PublicDomain)> LoadNamedTunnelConfigAsync(CancellationToken ct)
+        {
+            try
+            {
+                using var scope = _serviceProvider.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+                var dict = await db.SystemSettings
+                    .AsNoTracking()
+                    .Where(s => s.Key == "Cloudflare_TunnelToken" || s.Key == "Cloudflare_PublicDomain")
+                    .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+
+                string? token = dict.GetValueOrDefault("Cloudflare_TunnelToken")?.Trim();
+                string? domain = dict.GetValueOrDefault("Cloudflare_PublicDomain")?.Trim();
+                return (string.IsNullOrWhiteSpace(token) ? null : token,
+                        string.IsNullOrWhiteSpace(domain) ? null : domain);
+            }
+            catch
+            {
+                return (null, null);
+            }
+        }
+
         private async Task<string?> EnsureBinaryAsync(CancellationToken ct)
         {
             string localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "cloudflared.exe");
             if (File.Exists(localPath) && new FileInfo(localPath).Length > 1024 * 1024)
-            {
                 return localPath;
-            }
 
-            // Buscar también en el directorio padre de desarrollo si no se copió
             string devFallback = Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "..", "..", "..", "cloudflared.exe"));
             if (File.Exists(devFallback) && new FileInfo(devFallback).Length > 1024 * 1024)
-            {
                 return devFallback;
-            }
 
-            // Descargar automáticamente el binario oficial de Cloudflare si falta
             try
             {
                 _logger.LogInformation("[CloudflareTunnel] Descargando cloudflared.exe oficial...");
@@ -101,7 +125,6 @@ namespace GestionQ.Web.Services
 
         private async Task RunMonitorLoopAsync(CancellationToken ct)
         {
-            // Breve pausa para permitir que Kestrel abra el puerto 5144 primero
             try { await Task.Delay(1200, ct); } catch { return; }
 
             while (!ct.IsCancellationRequested)
@@ -115,14 +138,22 @@ namespace GestionQ.Web.Services
                         continue;
                     }
 
+                    var (namedToken, publicDomain) = await LoadNamedTunnelConfigAsync(ct);
+                    bool useNamed = !string.IsNullOrWhiteSpace(namedToken);
+
                     CurrentUrl = string.Empty;
                     Status = "starting";
                     LastError = null;
+                    Provider = useNamed ? "Cloudflare Named Tunnel (Fijo)" : "Cloudflare Quick Tunnel";
+
+                    string args = useNamed
+                        ? $"tunnel --no-autoupdate --protocol http2 run --token {namedToken}"
+                        : "tunnel --url http://127.0.0.1:5144 --no-autoupdate --protocol http2";
 
                     var psi = new ProcessStartInfo
                     {
                         FileName = exePath,
-                        Arguments = "tunnel --url http://127.0.0.1:5144 --no-autoupdate --protocol http2",
+                        Arguments = args,
                         UseShellExecute = false,
                         RedirectStandardOutput = true,
                         RedirectStandardError = true,
@@ -130,8 +161,8 @@ namespace GestionQ.Web.Services
                     };
 
                     var proc = new Process { StartInfo = psi, EnableRaisingEvents = true };
-                    proc.OutputDataReceived += (_, e) => HandleOutputLine(e.Data);
-                    proc.ErrorDataReceived += (_, e) => HandleOutputLine(e.Data);
+                    proc.OutputDataReceived += (_, e) => HandleOutputLine(e.Data, useNamed, publicDomain);
+                    proc.ErrorDataReceived += (_, e) => HandleOutputLine(e.Data, useNamed, publicDomain);
 
                     lock (_sync)
                     {
@@ -148,7 +179,7 @@ namespace GestionQ.Web.Services
 
                     proc.BeginOutputReadLine();
                     proc.BeginErrorReadLine();
-                    _logger.LogInformation("[CloudflareTunnel] Proceso iniciado (PID {Pid}), esperando URL pública...", proc.Id);
+                    _logger.LogInformation("[CloudflareTunnel] Proceso iniciado ({Provider}, PID {Pid})", Provider, proc.Id);
 
                     await proc.WaitForExitAsync(ct);
 
@@ -174,9 +205,30 @@ namespace GestionQ.Web.Services
             }
         }
 
-        private void HandleOutputLine(string? line)
+        private void HandleOutputLine(string? line, bool useNamed, string? publicDomain)
         {
             if (string.IsNullOrWhiteSpace(line)) return;
+
+            if (useNamed)
+            {
+                if (line.Contains("Registered tunnel connection", StringComparison.OrdinalIgnoreCase))
+                {
+                    string cleanDomain = (publicDomain ?? string.Empty).Trim().TrimEnd('/');
+                    if (!string.IsNullOrWhiteSpace(cleanDomain))
+                    {
+                        if (!cleanDomain.StartsWith("http://", StringComparison.OrdinalIgnoreCase) &&
+                            !cleanDomain.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                        {
+                            cleanDomain = "https://" + cleanDomain;
+                        }
+                        CurrentUrl = cleanDomain;
+                        Status = "ready";
+                        LastError = null;
+                        _logger.LogInformation("[CloudflareTunnel] Named Tunnel activo en {Url}", CurrentUrl);
+                    }
+                }
+                return;
+            }
 
             var match = TryCloudflareRegex.Match(line);
             if (match.Success)
@@ -187,7 +239,7 @@ namespace GestionQ.Web.Services
                     CurrentUrl = url;
                     Status = "ready";
                     LastError = null;
-                    _logger.LogInformation("[CloudflareTunnel] Túnel HTTPS activo en {Url}", url);
+                    _logger.LogInformation("[CloudflareTunnel] Quick Tunnel activo en {Url}", url);
                 }
             }
         }

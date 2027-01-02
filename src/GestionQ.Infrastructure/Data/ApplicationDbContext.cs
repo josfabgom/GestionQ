@@ -58,6 +58,7 @@ namespace GestionQ.Infrastructure.Data
         public DbSet<Quote> Quotes { get; set; }
         public DbSet<QuoteItem> QuoteItems { get; set; }
         public DbSet<AuditLog> AuditLogs { get; set; }
+        public DbSet<MobileDevice> MobileDevices { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -467,6 +468,28 @@ namespace GestionQ.Infrastructure.Data
 
             modelBuilder.Entity<AuditLog>()
                 .HasIndex(a => a.Module);
+
+            // Unicidad estricta de códigos de barras (permite NULL o vacío, bloquea duplicados reales)
+            modelBuilder.Entity<Product>()
+                .HasIndex(p => p.Barcode)
+                .IsUnique()
+                .HasFilter("[Barcode] IS NOT NULL AND [Barcode] <> ''");
+
+            modelBuilder.Entity<ProductPresentation>()
+                .HasIndex(pr => pr.Barcode)
+                .IsUnique()
+                .HasFilter("[Barcode] IS NOT NULL AND [Barcode] <> ''");
+
+            // Dispositivos Móviles (Escáner PDA)
+            modelBuilder.Entity<MobileDevice>()
+                .HasIndex(d => d.DeviceToken)
+                .IsUnique();
+
+            modelBuilder.Entity<MobileDevice>()
+                .HasOne(d => d.Branch)
+                .WithMany()
+                .HasForeignKey(d => d.BranchId)
+                .OnDelete(DeleteBehavior.SetNull);
         }
 
         public override int SaveChanges()
@@ -485,12 +508,24 @@ namespace GestionQ.Infrastructure.Data
 
         private void ProcessProductChanges()
         {
+            // Normalizar códigos de barras en presentaciones para evitar duplicados por espacios
+            foreach (var presEntry in ChangeTracker.Entries<ProductPresentation>()
+                .Where(e => e.State == EntityState.Added || e.State == EntityState.Modified))
+            {
+                presEntry.Entity.Barcode = (presEntry.Entity.Barcode ?? string.Empty).Trim();
+            }
+
             var entries = ChangeTracker.Entries<Product>()
                 .Where(e => e.State == EntityState.Modified || e.State == EntityState.Added)
                 .ToList(); // Evaluamos antes de agregar nuevos registros
 
             foreach (var entry in entries)
             {
+                // Normalizar Barcode: trim y vacío -> null para mantener unicidad limpia
+                entry.Entity.Barcode = string.IsNullOrWhiteSpace(entry.Entity.Barcode)
+                    ? null
+                    : entry.Entity.Barcode.Trim();
+
                 if (entry.State == EntityState.Modified)
                 {
                     var hasRelevantChanges = entry.Properties.Any(p => p.IsModified && 

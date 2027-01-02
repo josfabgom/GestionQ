@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
@@ -730,19 +730,19 @@ namespace GestionQ.Web.Controllers
                 }
                 catch (Exception ex)
                 {
-                    // Log error and fallback to Ngrok
+                    // Log error and fallback to Cloudflare Tunnel
                     Console.WriteLine("Cloud Upload Failed: " + ex.Message);
                 }
             }
 
             if (string.IsNullOrEmpty(downloadUrl))
             {
-                // Fallback to Ngrok / Local
+                // Fallback al túnel HTTPS activo de Cloudflare o host actual
                 string baseUrl = $"{Request.Scheme}://{Request.Host}";
-                string ngrokDomain = _config["Ngrok:Domain"];
-                if (!string.IsNullOrEmpty(ngrokDomain))
+                var tunnelState = HttpContext.RequestServices.GetService<GestionQ.Web.Services.ITunnelStateService>();
+                if (tunnelState != null && !string.IsNullOrWhiteSpace(tunnelState.CurrentUrl))
                 {
-                    baseUrl = $"https://{ngrokDomain}";
+                    baseUrl = tunnelState.CurrentUrl.TrimEnd('/');
                 }
                 downloadUrl = $"{baseUrl}/PublicInvoices/Download/{invoice.DownloadGuid}";
             }
