@@ -1,6 +1,8 @@
 @{
     Layout = null;
-    ViewData["Title"] = "Escáner Móvil";
+    ViewData["Title"] = "Escáner Móvil GestionQ";
+    bool isAuthorized = (bool)(ViewBag.IsAuthorized ?? false);
+    string tokenFromQuery = ViewBag.TokenFromQuery as string ?? "";
 }
 <!DOCTYPE html>
 <html lang="es">
@@ -8,314 +10,898 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>@ViewData["Title"]</title>
-    
-    <!-- PWA & Mobile Icons -->
+
     <link rel="manifest" href="/manifest-scanner.json" />
     <link rel="icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/favicon.ico" />
-    <meta name="theme-color" content="#1e293b" />
-    
-    <!-- iOS Specific -->
+    <meta name="theme-color" content="#0f172a" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Escáner" />
+    <meta name="apple-mobile-web-app-title" content="GestionQ PDA" />
 
-    <!-- Fonts & Icons -->
-    <link rel="stylesheet" href="~/css/site.css" asp-append-version="true" />
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@@sweetalert2/theme-dark@5/dark.min.css" />
     <script src="https://cdn.jsdelivr.net/npm/sweetalert2@@11/dist/sweetalert2.min.js"></script>
     <style>
+        * { box-sizing: border-box; }
         body {
-            background-color: #0f172a;
+            background: #0b1120;
             color: #f8fafc;
-            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
             margin: 0;
             padding: 0;
-            height: 100vh;
+            min-height: 100vh;
             display: flex;
             flex-direction: column;
         }
-        .mobile-header {
-            background: rgba(30, 41, 59, 0.8);
+        .pda-header {
+            background: rgba(15, 23, 42, 0.95);
             backdrop-filter: blur(10px);
-            padding: 1rem;
-            text-align: center;
-            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 0.75rem 1rem;
+            border-bottom: 1px solid rgba(148,163,184,0.18);
             position: sticky;
             top: 0;
-            z-index: 10;
+            z-index: 30;
         }
-        .mobile-header h1 {
-            margin: 0;
-            font-size: 1.2rem;
+        .pda-header-top {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-bottom: 0.6rem;
+        }
+        .pda-brand {
+            font-weight: 800;
+            font-size: 1rem;
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+            color: #f8fafc;
+        }
+        .pda-status-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #10b981;
+            display: inline-block;
+        }
+        .pda-branch-select {
+            background: #1e293b;
+            color: #f8fafc;
+            border: 1px solid rgba(148,163,184,0.3);
+            border-radius: 8px;
+            padding: 0.35rem 0.6rem;
+            font-size: 0.82rem;
+            font-weight: 600;
+            max-width: 175px;
+        }
+        .pda-tabs {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 0.4rem;
+        }
+        .pda-tab {
+            background: rgba(30, 41, 59, 0.7);
+            color: #94a3b8;
+            border: 1px solid rgba(148,163,184,0.15);
+            border-radius: 8px;
+            padding: 0.5rem 0.35rem;
+            font-size: 0.8rem;
+            font-weight: 700;
+            cursor: pointer;
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 0.5rem;
+            gap: 0.35rem;
         }
-        .mobile-container {
+        .pda-tab.active {
+            background: rgba(99, 102, 241, 0.22);
+            color: #a5b4fc;
+            border-color: #6366f1;
+        }
+        .pda-container {
             flex: 1;
-            padding: 1rem;
-            overflow-y: auto;
+            padding: 0.85rem;
+            max-width: 600px;
+            width: 100%;
+            margin: 0 auto;
         }
         .card {
-            background: rgba(255,255,255,0.05);
-            border: 1px solid rgba(255, 255, 255, 0.1);
-            border-radius: 12px;
+            background: rgba(30, 41, 59, 0.75);
+            border: 1px solid rgba(148,163,184,0.18);
+            border-radius: 14px;
             padding: 1rem;
-            margin-bottom: 1rem;
+            margin-bottom: 0.9rem;
         }
         .btn {
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            gap: 0.5rem;
-            padding: 0.8rem 1rem;
+            gap: 0.45rem;
+            padding: 0.72rem 0.9rem;
             border: none;
-            border-radius: 8px;
-            font-size: 1rem;
-            font-weight: 600;
+            border-radius: 10px;
+            font-size: 0.92rem;
+            font-weight: 700;
             cursor: pointer;
-            width: 100%;
-            color: white;
-            transition: opacity 0.2s;
+            color: #fff;
+            transition: opacity 0.15s, transform 0.08s;
         }
-        .btn:active {
-            opacity: 0.8;
-        }
+        .btn:active { transform: scale(0.98); opacity: 0.9; }
+        .btn-full { width: 100%; }
+        .btn-sm { padding: 0.48rem 0.72rem; font-size: 0.82rem; border-radius: 8px; }
         .btn-green { background: #10b981; }
         .btn-red { background: #ef4444; }
         .btn-blue { background: #3b82f6; }
-        
-        .input-group {
+        .btn-violet { background: #8b5cf6; }
+        .btn-amber { background: #f59e0b; color: #0f172a; }
+        .btn-dark { background: #334155; color: #e2e8f0; }
+
+        .cam-controls {
             display: flex;
             gap: 0.5rem;
-            margin-bottom: 1rem;
+            margin-bottom: 0.85rem;
         }
-        .input-group input {
+        .search-wrap {
+            position: relative;
+            margin-bottom: 0.9rem;
+        }
+        .input-row {
+            display: flex;
+            gap: 0.45rem;
+        }
+        .pda-input {
             flex: 1;
-            padding: 0.8rem;
-            border-radius: 8px;
-            border: 1px solid rgba(255,255,255,0.2);
-            background: rgba(0,0,0,0.2);
-            color: white;
-            font-size: 1rem;
+            padding: 0.72rem 0.85rem;
+            border-radius: 10px;
+            border: 1px solid rgba(148,163,184,0.28);
+            background: rgba(15, 23, 42, 0.85);
+            color: #fff;
+            font-size: 0.95rem;
+            width: 100%;
         }
-        .input-group .btn {
-            width: auto;
-            padding: 0 1rem;
+        .search-dropdown {
+            display: none;
+            position: absolute;
+            left: 0;
+            right: 0;
+            top: calc(100% + 4px);
+            background: #1e293b;
+            border: 1px solid rgba(148,163,184,0.3);
+            border-radius: 10px;
+            max-height: 250px;
+            overflow-y: auto;
+            z-index: 40;
+            box-shadow: 0 12px 30px rgba(0,0,0,0.5);
         }
-        
+        .search-item {
+            padding: 0.7rem 0.85rem;
+            border-bottom: 1px solid rgba(148,163,184,0.12);
+            cursor: pointer;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        .search-item:active { background: rgba(99,102,241,0.25); }
+        .stat-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.6rem;
+            margin-bottom: 0.85rem;
+        }
         .stat-box {
-            background: rgba(0,0,0,0.2);
-            padding: 1rem;
-            border-radius: 8px;
+            background: rgba(15, 23, 42, 0.65);
+            border: 1px solid rgba(148,163,184,0.14);
+            padding: 0.75rem;
+            border-radius: 10px;
             text-align: center;
-            flex: 1;
         }
-        .stat-box p { margin: 0 0 0.25rem 0; font-size: 0.8rem; color: #94a3b8; }
-        .stat-box h3 { margin: 0; font-size: 1.5rem; }
+        .stat-box .lbl { font-size: 0.73rem; color: #94a3b8; margin-bottom: 0.2rem; }
+        .stat-box .val { font-size: 1.45rem; font-weight: 800; }
+        .quick-qty-bar {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr);
+            gap: 0.45rem;
+            margin-bottom: 0.75rem;
+        }
+        .badge {
+            display: inline-block;
+            padding: 0.2rem 0.5rem;
+            border-radius: 999px;
+            font-size: 0.72rem;
+            font-weight: 700;
+        }
+        .badge-info { background: rgba(56,189,248,0.18); color: #38bdf8; }
+        .badge-warn { background: rgba(245,158,11,0.18); color: #fbbf24; }
+        .badge-ok { background: rgba(16,185,129,0.18); color: #34d399; }
+        .badge-err { background: rgba(239,68,68,0.18); color: #f87171; }
+        .hist-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            background: rgba(15,23,42,0.8);
+            border: 1px solid rgba(148,163,184,0.22);
+            color: #e2e8f0;
+            padding: 0.4rem 0.65rem;
+            border-radius: 999px;
+            font-size: 0.78rem;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .inv-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.65rem 0;
+            border-bottom: 1px solid rgba(148,163,184,0.14);
+        }
     </style>
 </head>
 <body>
 
-    <div class="mobile-header">
-        <h1><i class="fa-solid fa-qrcode"></i> Escáner de Góndola</h1>
+@if (!isAuthorized)
+{
+    <div style="flex:1; display:flex; align-items:center; justify-content:center; padding:1.25rem;">
+        <div class="card" style="width:100%; max-width:400px; text-align:center;">
+            <div style="font-size:2.4rem; color:#6366f1; margin-bottom:0.65rem;"><i class="fa-solid fa-shield-halved"></i></div>
+            <h2 style="margin:0 0 0.4rem 0; font-size:1.25rem;">Vincular Escáner Móvil</h2>
+            <p style="font-size:0.85rem; color:#94a3b8; margin-bottom:1.25rem;">
+                Escaneá el QR desde <strong>Ajustes Generales → Escáner Móvil</strong> en GestionQ o ingresá el código de vinculación de 8 caracteres.
+            </p>
+            <input type="text" id="pairTokenInput" class="pda-input" placeholder="Código (ej: A7K9P2QX)" style="text-align:center; letter-spacing:0.15em; text-transform:uppercase; font-weight:800; margin-bottom:0.75rem;" />
+            <input type="text" id="pairOpInput" class="pda-input" placeholder="Tu nombre (para auditoría, opcional)" style="margin-bottom:1rem;" />
+            <button type="button" class="btn btn-blue btn-full" onclick="submitPairing()">
+                <i class="fa-solid fa-link"></i> Vincular Dispositivo
+            </button>
+        </div>
+    </div>
+    <script>
+        (async function tryAutoPairFromStorage() {
+            const saved = localStorage.getItem('gqMobileToken');
+            if (saved) {
+                const res = await fetch('/Mobile/Pair', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ token: saved })
+                });
+                if (res.ok) {
+                    window.location.reload();
+                } else {
+                    localStorage.removeItem('gqMobileToken');
+                }
+            }
+        })();
+
+        async function submitPairing() {
+            const tok = (document.getElementById('pairTokenInput').value || '').trim().toUpperCase();
+            const op = (document.getElementById('pairOpInput').value || '').trim();
+            if (!tok) { Swal.fire('Falta código', 'Ingresá el código de vinculación.', 'warning'); return; }
+            if (op) localStorage.setItem('gqMobileOperator', op);
+            const res = await fetch('/Mobile/Pair', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ token: tok })
+            });
+            const d = await res.json();
+            if (res.ok && d.success) {
+                localStorage.setItem('gqMobileToken', tok);
+                window.location.reload();
+            } else {
+                Swal.fire('Error', d.message || 'Código incorrecto.', 'error');
+            }
+        }
+    </script>
+}
+else
+{
+    <div class="pda-header">
+        <div class="pda-header-top">
+            <div class="pda-brand">
+                <span class="pda-status-dot" id="netDot" title="En línea"></span>
+                <i class="fa-solid fa-barcode" style="color:#818cf8;"></i>
+                <span>GestionQ PDA</span>
+            </div>
+            <div style="display:flex; align-items:center; gap:0.4rem;">
+                <select id="branchSelect" class="pda-branch-select" onchange="onBranchChanged(this.value)"></select>
+                <button type="button" class="btn btn-dark btn-sm" onclick="editOperatorName()" title="Operador actual">
+                    <i class="fa-solid fa-user"></i>
+                </button>
+            </div>
+        </div>
+        <div class="pda-tabs">
+            <button type="button" class="pda-tab active" data-tab="gondola" onclick="switchMode('gondola')">
+                <i class="fa-solid fa-magnifying-glass"></i> Góndola
+            </button>
+            <button type="button" class="pda-tab" data-tab="inventory" onclick="switchMode('inventory')">
+                <i class="fa-solid fa-clipboard-check"></i> Inventario <span id="invCountBadge" style="display:none;" class="badge badge-info">0</span>
+            </button>
+            <button type="button" class="pda-tab" data-tab="labels" onclick="switchMode('labels')">
+                <i class="fa-solid fa-tags"></i> Etiquetas <span id="lblCountBadge" style="display:none;" class="badge badge-ok">0</span>
+            </button>
+        </div>
     </div>
 
-    <div class="mobile-container">
-        
-        <!-- Lector -->
-        <div class="card" style="padding: 0; overflow: hidden; margin-bottom: 1rem;">
-            <div id="reader" style="width: 100%; min-height: 250px; background: #000;"></div>
+    <div class="pda-container">
+        <!-- Cámara -->
+        <div class="card" id="cameraCard" style="padding: 0; overflow: hidden; display: none;">
+            <div id="reader" style="width: 100%; min-height: 220px; background: #000;"></div>
         </div>
 
-        <div style="margin-bottom: 1.5rem;">
-            <button id="btnStart" class="btn btn-green"><i class="fa-solid fa-camera"></i> Activar Lector</button>
-            <button id="btnStop" class="btn btn-red" style="display: none;"><i class="fa-solid fa-stop"></i> Detener Lector</button>
+        <div class="cam-controls">
+            <button id="btnStart" class="btn btn-green" style="flex:1;"><i class="fa-solid fa-camera"></i> Activar Cámara</button>
+            <button id="btnStop" class="btn btn-red" style="flex:1; display:none;"><i class="fa-solid fa-stop"></i> Detener</button>
+            <button id="btnTorch" class="btn btn-amber" style="display:none; width:54px;" onclick="toggleTorch()" title="Linterna">
+                <i class="fa-solid fa-bolt"></i>
+            </button>
         </div>
 
-        <!-- Manual input -->
-        <div class="input-group">
-            <input type="number" id="manualBarcode" placeholder="O ingresa código manual..." pattern="\d*" />
-            <button id="btnManualSearch" class="btn btn-blue"><i class="fa-solid fa-magnifying-glass"></i></button>
-        </div>
-
-        <!-- Resultados -->
-        <div id="resultCard" class="card" style="display: none;">
-            <h2 id="prodName" style="margin-top: 0; color: #60a5fa; font-size: 1.2rem; line-height: 1.3;">Nombre del Producto</h2>
-            <p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.85rem;">Cód: <span id="prodBarcode"></span></p>
-
-            <input type="hidden" id="prodId" />
-
-            <div style="display: flex; gap: 0.5rem; margin-bottom: 1.5rem;">
-                <!-- Stock -->
-                <div class="stat-box">
-                    <p>Stock Actual</p>
-                    <h3 id="prodStock" style="color: #f8fafc;">0.00</h3>
-                </div>
-                
-                <!-- Precio -->
-                <div class="stat-box">
-                    <p>Precio Final</p>
-                    <h3 id="prodPrice" style="color: #10b981;">$0.00</h3>
-                </div>
+        <!-- Buscador híbrido: código o nombre -->
+        <div class="search-wrap">
+            <div class="input-row">
+                <input type="text" id="manualSearch" class="pda-input" placeholder="Escanear, escribir código o buscar por nombre..." autocomplete="off" />
+                <button id="btnManualSearch" class="btn btn-blue" style="width:52px;"><i class="fa-solid fa-magnifying-glass"></i></button>
             </div>
+            <div id="searchDropdown" class="search-dropdown"></div>
+        </div>
 
-            <hr style="border: none; border-top: 1px solid rgba(255,255,255,0.1); margin: 1rem 0;" />
+        <!-- PANEL 1: GÓNDOLA -->
+        <div id="paneGondola">
+            <!-- Historial reciente -->
+            <div id="recentHistoryWrap" style="display:none; margin-bottom:0.85rem; overflow-x:auto; white-space:nowrap; padding-bottom:4px;"></div>
 
-            <h4 style="margin-top: 0; margin-bottom: 1rem; font-size: 1rem; color: #cbd5e1;">Ajuste Rápido</h4>
-            
-            <!-- Add to Print Queue -->
-            <button id="btnMarkForLabel" class="btn btn-blue" style="margin-bottom: 1rem; background: #8b5cf6;"><i class="fa-solid fa-barcode"></i> Enviar a Imprimir Etiqueta</button>
+            <div id="resultCard" class="card" style="display:none;">
+                <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:0.5rem;">
+                    <div>
+                        <h2 id="prodName" style="margin:0 0 0.2rem 0; color:#93c5fd; font-size:1.12rem; line-height:1.25;">Producto</h2>
+                        <div style="font-size:0.78rem; color:#94a3b8; font-family:ui-monospace,monospace;">
+                            Cód: <span id="prodBarcode"></span> · Int #<span id="prodInternal"></span>
+                        </div>
+                    </div>
+                    <span id="labelStatusBadge" class="badge badge-warn" style="display:none;">Etiqueta Pend.</span>
+                </div>
 
-            <!-- Update Stock -->
-            <div class="input-group" style="margin-bottom: 0.5rem;">
-                <input type="number" id="inputStockChange" placeholder="Sumar/restar stock (ej: 5 o -2)" step="0.01" />
-                <button id="btnUpdateStock" class="btn btn-blue"><i class="fa-solid fa-boxes-stacked"></i></button>
+                <div id="presentationBanner" style="display:none; margin-top:0.65rem; padding:0.55rem 0.75rem; border-radius:8px; background:rgba(56,189,248,0.12); border:1px solid rgba(56,189,248,0.35); font-size:0.82rem;"></div>
+
+                <input type="hidden" id="prodId" />
+
+                <div class="stat-grid" style="margin-top:0.85rem;">
+                    <div class="stat-box">
+                        <div class="lbl">Stock Sucursal</div>
+                        <div class="val" id="prodStock">0</div>
+                        <div style="font-size:0.72rem; color:#94a3b8;" id="prodMinStock"></div>
+                    </div>
+                    <div class="stat-box">
+                        <div class="lbl">Precio Venta</div>
+                        <div class="val" id="prodPrice" style="color:#10b981;">$0.00</div>
+                        <div style="font-size:0.72rem; color:#94a3b8;" id="prodCostMargin"></div>
+                    </div>
+                </div>
+
+                <div id="otherBranchesBox" style="display:none; margin-bottom:0.85rem; padding:0.6rem 0.75rem; border-radius:8px; background:rgba(15,23,42,0.55); font-size:0.78rem; color:#cbd5e1;"></div>
+
+                <!-- Botón Etiqueta -->
+                <button id="btnMarkForLabel" class="btn btn-violet btn-full" style="margin-bottom:0.85rem;">
+                    <i class="fa-solid fa-barcode"></i> Enviar a Cola de Etiquetas
+                </button>
+
+                <!-- Ajuste rápido de stock -->
+                <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Ajuste de Stock</div>
+                <div class="quick-qty-bar">
+                    <button type="button" class="btn btn-red btn-sm" onclick="quickStockDelta(-1)">-1</button>
+                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(1)">+1</button>
+                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(6)">+6</button>
+                    <button type="button" class="btn btn-green btn-sm" onclick="quickStockDelta(12)">+12</button>
+                </div>
+                <div class="input-row" style="margin-bottom:0.85rem;">
+                    <input type="number" id="inputExactStock" class="pda-input" placeholder="Fijar stock exacto (ej: 15)" step="0.01" />
+                    <button type="button" class="btn btn-blue" onclick="applyExactStock()" title="Fijar stock exacto">
+                        <i class="fa-solid fa-equals"></i> Fijar
+                    </button>
+                </div>
+
+                <!-- Actualización de precio -->
+                <div style="font-size:0.78rem; font-weight:700; color:#94a3b8; text-transform:uppercase; margin-bottom:0.45rem;">Actualizar Precio</div>
+                <div class="input-row" style="margin-bottom:0.45rem;">
+                    <input type="number" id="inputNewPrice" class="pda-input" placeholder="Nuevo Precio $" step="0.01" />
+                    <button id="btnUpdatePrice" class="btn btn-green"><i class="fa-solid fa-tag"></i> Guardar</button>
+                </div>
+                <label style="display:flex; align-items:center; gap:0.45rem; font-size:0.8rem; color:#cbd5e1; cursor:pointer;">
+                    <input type="checkbox" id="chkAllBranchesPrice" />
+                    <span>Aplicar este precio en todas las sucursales</span>
+                </label>
             </div>
+        </div>
 
-            <!-- Update Price -->
-            <div class="input-group" style="margin-bottom: 0;">
-                <input type="number" id="inputNewPrice" placeholder="Nuevo Precio Final $" step="0.01" />
-                <button id="btnUpdatePrice" class="btn btn-green"><i class="fa-solid fa-tag"></i></button>
+        <!-- PANEL 2: INVENTARIO RÁPIDO -->
+        <div id="paneInventory" style="display:none;">
+            <div class="card">
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.65rem;">
+                    <div>
+                        <div style="font-weight:800; font-size:0.98rem;">Conteo Físico en Ráfaga</div>
+                        <div style="font-size:0.76rem; color:#94a3b8;">Cada escaneo suma +1 automáticamente. Podés editar la cantidad.</div>
+                    </div>
+                    <button type="button" class="btn btn-dark btn-sm" onclick="clearInventory()">Limpiar</button>
+                </div>
+                <div id="inventoryList" style="min-height:80px; color:#94a3b8; font-size:0.84rem;">
+                    Escaneá o buscá productos para comenzar el inventario...
+                </div>
+                <button type="button" id="btnApplyInventory" class="btn btn-green btn-full" style="margin-top:0.9rem; display:none;" onclick="applyInventoryBatch()">
+                    <i class="fa-solid fa-check-double"></i> Confirmar y Aplicar Diferencias
+                </button>
+            </div>
+        </div>
+
+        <!-- PANEL 3: COLA DE ETIQUETAS EN RÁFAGA -->
+        <div id="paneLabels" style="display:none;">
+            <div class="card">
+                <div style="font-weight:800; font-size:0.98rem; margin-bottom:0.25rem;">Etiquetas en Ráfaga</div>
+                <div style="font-size:0.78rem; color:#94a3b8; margin-bottom:0.8rem;">
+                    Cada producto que escanees en esta pestaña se envía automáticamente a la cola de impresión de la sucursal activa.
+                </div>
+                <div id="rapidLabelList" style="font-size:0.84rem; color:#94a3b8;">
+                    Aún no marcaste etiquetas en esta sesión.
+                </div>
             </div>
         </div>
     </div>
 
     <script src="https://unpkg.com/html5-qrcode" type="text/javascript"></script>
     <script>
-        let html5QrCode = null;
+        const QUERY_TOKEN = @Html.Raw(System.Text.Json.JsonSerializer.Serialize(tokenFromQuery));
+        if (QUERY_TOKEN) localStorage.setItem('gqMobileToken', QUERY_TOKEN);
 
-        const beepSound = new Audio("data:audio/wav;base64,UklGRnoGAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQoGAAAeHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4e");
-        
-        function playBeep() {
-            try {
-                const ctx = new (window.AudioContext || window.webkitAudioContext)();
-                const osc = ctx.createOscillator();
-                osc.type = 'sine';
-                osc.frequency.setValueAtTime(800, ctx.currentTime);
-                osc.connect(ctx.destination);
-                osc.start();
-                osc.stop(ctx.currentTime + 0.1);
-            } catch(e) {}
+        let currentMode = 'gondola';
+        let activeBranchId = parseInt(localStorage.getItem('gqMobileBranchId') || '0', 10);
+        let operatorName = localStorage.getItem('gqMobileOperator') || '';
+        let html5QrCode = null;
+        let torchOn = false;
+        let lastScanCode = '';
+        let lastScanTime = 0;
+        let searchTimer = null;
+        let recentProducts = [];
+        let inventoryMap = {}; // productId -> { id, name, barcode, systemStock, counted }
+        let rapidLabels = [];
+
+        function getMobileHeaders(extra = {}) {
+            const h = Object.assign({}, extra);
+            const tok = localStorage.getItem('gqMobileToken');
+            if (tok) h['X-Mobile-Token'] = tok;
+            return h;
         }
 
-        document.getElementById('btnStart').addEventListener('click', () => {
-            if (!html5QrCode) {
-                html5QrCode = new Html5Qrcode("reader");
+        function playFeedback(ok = true) {
+            try {
+                if (navigator.vibrate) navigator.vibrate(ok ? 70 : [60, 40, 60]);
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const osc = ctx.createOscillator();
+                osc.type = ok ? 'sine' : 'sawtooth';
+                osc.frequency.setValueAtTime(ok ? 920 : 320, ctx.currentTime);
+                osc.connect(ctx.destination);
+                osc.start();
+                osc.stop(ctx.currentTime + (ok ? 0.09 : 0.18));
+            } catch { }
+        }
+
+        function toast(title, icon = 'success') {
+            Swal.fire({ icon, title, toast: true, position: 'top', showConfirmButton: false, timer: 1800 });
+        }
+
+        window.addEventListener('online', () => { document.getElementById('netDot').style.background = '#10b981'; });
+        window.addEventListener('offline', () => { document.getElementById('netDot').style.background = '#ef4444'; toast('Sin conexión a red', 'error'); });
+
+        async function loadBranches() {
+            const res = await fetch('/Mobile/GetBranches', { headers: getMobileHeaders() });
+            if (res.status === 401) {
+                localStorage.removeItem('gqMobileToken');
+                window.location.reload();
+                return;
             }
-            
+            const branches = await res.json();
+            const sel = document.getElementById('branchSelect');
+            sel.innerHTML = '';
+            branches.forEach(b => {
+                const opt = document.createElement('option');
+                opt.value = b.id;
+                opt.textContent = `${b.code} - ${b.name}`;
+                sel.appendChild(opt);
+            });
+            if (activeBranchId && branches.some(b => b.id === activeBranchId)) {
+                sel.value = activeBranchId;
+            } else if (branches.length > 0) {
+                activeBranchId = branches[0].id;
+                sel.value = activeBranchId;
+                localStorage.setItem('gqMobileBranchId', activeBranchId);
+            }
+        }
+
+        function onBranchChanged(val) {
+            activeBranchId = parseInt(val, 10) || 1;
+            localStorage.setItem('gqMobileBranchId', activeBranchId);
+            const curCode = document.getElementById('manualSearch').value.trim();
+            if (curCode && document.getElementById('resultCard').style.display !== 'none') {
+                handleScannedOrSelected(curCode);
+            }
+            toast('Sucursal actualizada', 'info');
+        }
+
+        async function editOperatorName() {
+            const { value } = await Swal.fire({
+                title: 'Nombre del Operador',
+                input: 'text',
+                inputValue: operatorName,
+                inputPlaceholder: 'Ej: Lucas / Depósito',
+                showCancelButton: true,
+                confirmButtonText: 'Guardar'
+            });
+            if (value !== undefined) {
+                operatorName = value.trim();
+                localStorage.setItem('gqMobileOperator', operatorName);
+                toast(operatorName ? `Operador: ${operatorName}` : 'Operador borrado', 'info');
+            }
+        }
+
+        function switchMode(mode) {
+            currentMode = mode;
+            document.querySelectorAll('.pda-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === mode));
+            document.getElementById('paneGondola').style.display = mode === 'gondola' ? 'block' : 'none';
+            document.getElementById('paneInventory').style.display = mode === 'inventory' ? 'block' : 'none';
+            document.getElementById('paneLabels').style.display = mode === 'labels' ? 'block' : 'none';
+        }
+
+        // Cámara con debounce y soporte 1D + QR + Linterna
+        document.getElementById('btnStart').addEventListener('click', () => {
+            document.getElementById('cameraCard').style.display = 'block';
+            if (!html5QrCode) {
+                html5QrCode = new Html5Qrcode("reader", {
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.ITF,
+                        Html5QrcodeSupportedFormats.QR_CODE
+                    ],
+                    verbose: false
+                });
+            }
+
             html5QrCode.start(
                 { facingMode: "environment" },
-                {
-                    fps: 10,
-                    qrbox: { width: 250, height: 150 }
+                { fps: 12, qrbox: { width: 260, height: 140 } },
+                (decodedText) => {
+                    const now = Date.now();
+                    if (decodedText === lastScanCode && (now - lastScanTime) < 1800) return;
+                    lastScanCode = decodedText;
+                    lastScanTime = now;
+                    playFeedback(true);
+                    handleScannedOrSelected(decodedText);
                 },
-                (decodedText, decodedResult) => {
-                    playBeep();
-                    searchProduct(decodedText);
-                },
-                (errorMessage) => {
-                })
-            .then(() => {
+                () => { }
+            ).then(() => {
                 document.getElementById('btnStart').style.display = 'none';
                 document.getElementById('btnStop').style.display = 'inline-flex';
-            })
-            .catch((err) => {
-                Swal.fire('Error', 'No se pudo acceder a la cámara. Asegúrate de usar HTTPS.', 'error');
+                try {
+                    const caps = html5QrCode.getRunningTrackCameraCapabilities();
+                    if (caps && caps.torchFeature && caps.torchFeature().isSupported()) {
+                        document.getElementById('btnTorch').style.display = 'inline-flex';
+                    }
+                } catch { }
+            }).catch(() => {
+                document.getElementById('cameraCard').style.display = 'none';
+                Swal.fire('Cámara no disponible', 'Verificá permisos de cámara y conexión HTTPS.', 'error');
             });
         });
 
-        document.getElementById('btnStop').addEventListener('click', stopScanner);
+        document.getElementById('btnStop').addEventListener('click', () => {
+            if (!html5QrCode) return;
+            torchOn = false;
+            html5QrCode.stop().then(() => {
+                document.getElementById('cameraCard').style.display = 'none';
+                document.getElementById('btnStart').style.display = 'inline-flex';
+                document.getElementById('btnStop').style.display = 'none';
+                document.getElementById('btnTorch').style.display = 'none';
+            }).catch(() => { });
+        });
 
-        function stopScanner() {
-            if (html5QrCode) {
-                html5QrCode.stop().then(() => {
-                    document.getElementById('btnStart').style.display = 'inline-flex';
-                    document.getElementById('btnStop').style.display = 'none';
-                }).catch(err => {
-                    console.error("Failed to stop", err);
+        function toggleTorch() {
+            if (!html5QrCode) return;
+            torchOn = !torchOn;
+            try {
+                html5QrCode.applyVideoConstraints({ advanced: [{ torch: torchOn }] });
+                document.getElementById('btnTorch').style.opacity = torchOn ? '1' : '0.65';
+            } catch { }
+        }
+
+        // Búsqueda híbrida (código o nombre)
+        const searchInput = document.getElementById('manualSearch');
+        const dropdown = document.getElementById('searchDropdown');
+
+        searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                dropdown.style.display = 'none';
+                if (searchInput.value.trim()) handleScannedOrSelected(searchInput.value.trim());
+            }
+        });
+
+        searchInput.addEventListener('input', () => {
+            clearTimeout(searchTimer);
+            const q = searchInput.value.trim();
+            if (q.length < 2) { dropdown.style.display = 'none'; return; }
+            searchTimer = setTimeout(async () => {
+                const res = await fetch(`/Mobile/SearchProducts?q=${encodeURIComponent(q)}&branchId=${activeBranchId}`, { headers: getMobileHeaders() });
+                if (!res.ok) return;
+                const list = await res.json();
+                dropdown.innerHTML = '';
+                if (!list.length) { dropdown.style.display = 'none'; return; }
+                list.forEach(p => {
+                    const div = document.createElement('div');
+                    div.className = 'search-item';
+                    div.innerHTML = `
+                        <div>
+                            <div style="font-weight:700; font-size:0.86rem;">${p.name}</div>
+                            <div style="font-size:0.74rem; color:#94a3b8; font-family:monospace;">${p.barcode} · Stock ${Number(p.stock).toFixed(2)}</div>
+                        </div>
+                        <strong style="color:#10b981; white-space:nowrap;">$${Number(p.price).toFixed(2)}</strong>
+                    `;
+                    div.onclick = () => {
+                        dropdown.style.display = 'none';
+                        searchInput.value = p.barcode;
+                        handleScannedOrSelected(p.barcode);
+                    };
+                    dropdown.appendChild(div);
                 });
+                dropdown.style.display = 'block';
+            }, 220);
+        });
+
+        document.getElementById('btnManualSearch').addEventListener('click', () => {
+            dropdown.style.display = 'none';
+            const q = searchInput.value.trim();
+            if (q) handleScannedOrSelected(q);
+        });
+
+        async function handleScannedOrSelected(code) {
+            const res = await fetch(`/Mobile/GetProduct?barcode=${encodeURIComponent(code)}&branchId=${activeBranchId}`, { headers: getMobileHeaders() });
+            if (res.status === 401) { window.location.reload(); return; }
+            if (!res.ok) {
+                playFeedback(false);
+                toast(`No encontrado: ${code}`, 'warning');
+                return;
+            }
+            const data = await res.json();
+            pushRecentHistory(data);
+
+            if (currentMode === 'inventory') {
+                addToInventoryCount(data);
+            } else if (currentMode === 'labels') {
+                await sendRapidLabel(data);
+            } else {
+                renderGondolaProduct(data);
             }
         }
 
-        document.getElementById('btnManualSearch').addEventListener('click', () => {
-            const code = document.getElementById('manualBarcode').value;
-            if (code) searchProduct(code);
-        });
-
-        function searchProduct(barcode) {
-            document.getElementById('manualBarcode').value = barcode;
-            
-            fetch(`/Mobile/GetProduct?barcode=${barcode}`)
-                .then(res => {
-                    if (!res.ok) throw new Error('Producto no encontrado');
-                    return res.json();
-                })
-                .then(data => {
-                    document.getElementById('prodId').value = data.id;
-                    document.getElementById('prodName').innerText = data.name;
-                    document.getElementById('prodBarcode').innerText = data.barcode || data.internalCode;
-                    document.getElementById('prodStock').innerText = data.stock.toFixed(2);
-                    document.getElementById('prodPrice').innerText = '$' + data.price.toFixed(2);
-                    
-                    document.getElementById('inputStockChange').value = '';
-                    document.getElementById('inputNewPrice').value = data.price.toFixed(2);
-
-                    document.getElementById('resultCard').style.display = 'block';
-                    
-                    // scroll to result
-                    document.getElementById('resultCard').scrollIntoView({ behavior: 'smooth' });
-                })
-                .catch(err => {
-                    Swal.fire({ icon: 'warning', title: 'Ups!', text: err.message, toast: true, position: 'top', showConfirmButton: false, timer: 3000 });
-                });
+        function pushRecentHistory(p) {
+            recentProducts = recentProducts.filter(x => x.id !== p.id);
+            recentProducts.unshift({ id: p.id, name: p.name, code: p.barcode || String(p.internalCode) });
+            if (recentProducts.length > 12) recentProducts.pop();
+            const wrap = document.getElementById('recentHistoryWrap');
+            wrap.style.display = 'block';
+            wrap.innerHTML = recentProducts.map(x =>
+                `<span class="hist-chip" onclick="handleScannedOrSelected('${x.code.replace(/'/g, '')}')"><i class="fa-solid fa-clock-rotate-left" style="color:#818cf8;"></i> ${x.name.substring(0, 22)}</span>`
+            ).join(' ');
         }
 
-        document.getElementById('btnUpdateStock').addEventListener('click', () => {
-            const id = document.getElementById('prodId').value;
-            const change = document.getElementById('inputStockChange').value;
-            
-            if (!id || !change) return;
+        function renderGondolaProduct(data) {
+            document.getElementById('prodId').value = data.id;
+            document.getElementById('prodName').innerText = data.name;
+            document.getElementById('prodBarcode').innerText = data.barcode || '-';
+            document.getElementById('prodInternal').innerText = String(data.internalCode).padStart(5, '0');
+            document.getElementById('prodStock').innerText = Number(data.stock).toFixed(data.isPesable ? 3 : 2);
+            document.getElementById('prodMinStock').innerText = data.minimumStock > 0 ? `Mínimo: ${Number(data.minimumStock).toFixed(0)}` : '';
+            document.getElementById('prodPrice').innerText = '$' + Number(data.price).toFixed(2);
+            document.getElementById('prodCostMargin').innerText = data.baseCost > 0
+                ? `Costo $${Number(data.baseCost).toFixed(2)} · Mg ${Number(data.profitMargin).toFixed(1)}%`
+                : 'Sin costo cargado';
 
-            fetch(`/Mobile/UpdateStock?id=${id}&quantityChange=${change}&concept=Ajuste Scanner`, { method: 'POST' })
-                .then(res => res.json())
-                .then(data => {
-                    document.getElementById('prodStock').innerText = data.newStock.toFixed(2);
-                    document.getElementById('inputStockChange').value = '';
-                    Swal.fire({ icon: 'success', title: 'Stock actualizado', toast: true, position: 'top', showConfirmButton: false, timer: 2000 });
-                });
-        });
+            document.getElementById('labelStatusBadge').style.display = data.needsLabelPrint ? 'inline-block' : 'none';
+            document.getElementById('inputNewPrice').value = Number(data.price).toFixed(2);
+            document.getElementById('inputExactStock').value = '';
 
-        document.getElementById('btnUpdatePrice').addEventListener('click', () => {
-            const id = document.getElementById('prodId').value;
-            const newPrice = document.getElementById('inputNewPrice').value;
-            
-            if (!id || !newPrice) return;
+            const presBox = document.getElementById('presentationBanner');
+            if (data.presentation) {
+                presBox.style.display = 'block';
+                presBox.innerHTML = `<i class="fa-solid fa-box-open" style="color:#38bdf8;"></i> Presentación escaneada: <strong>${data.presentation.name}</strong> (x${data.presentation.quantity}) · Precio bulto: <strong>$${Number(data.presentation.price || 0).toFixed(2)}</strong>`;
+            } else if (data.isScaleBarcode) {
+                presBox.style.display = 'block';
+                presBox.innerHTML = `<i class="fa-solid fa-scale-balanced" style="color:#38bdf8;"></i> Código de balanza (PLU #${data.internalCode})`;
+            } else {
+                presBox.style.display = 'none';
+            }
 
-            fetch(`/Mobile/UpdatePrice?id=${id}&newPrice=${newPrice}`, { method: 'POST' })
-                .then(res => res.json())
-                .then(data => {
-                    document.getElementById('prodPrice').innerText = '$' + data.newPrice.toFixed(2);
-                    Swal.fire({ icon: 'success', title: 'Precio actualizado', toast: true, position: 'top', showConfirmButton: false, timer: 2000 });
-                });
-        });
+            const otherBox = document.getElementById('otherBranchesBox');
+            if (data.otherBranches && data.otherBranches.length > 0) {
+                otherBox.style.display = 'block';
+                otherBox.innerHTML = '<strong>Otras sucursales:</strong> ' + data.otherBranches.map(b =>
+                    `<span style="margin-left:0.5rem;">${b.branchCode}: <strong>${Number(b.stock).toFixed(1)}</strong> ($${Number(b.price).toFixed(0)})</span>`
+                ).join(' ·');
+            } else {
+                otherBox.style.display = 'none';
+            }
 
-        document.getElementById('btnMarkForLabel').addEventListener('click', () => {
+            document.getElementById('resultCard').style.display = 'block';
+        }
+
+        async function quickStockDelta(delta) {
             const id = document.getElementById('prodId').value;
             if (!id) return;
+            const res = await fetch(`/Mobile/UpdateStock?id=${id}&branchId=${activeBranchId}&quantityChange=${delta}&operatorName=${encodeURIComponent(operatorName)}`, {
+                method: 'POST',
+                headers: getMobileHeaders()
+            });
+            const d = await res.json();
+            if (res.ok) {
+                document.getElementById('prodStock').innerText = Number(d.newStock).toFixed(2);
+                toast(`Stock ${delta > 0 ? '+' : ''}${delta} → ${Number(d.newStock).toFixed(2)}`);
+            } else {
+                toast(d.message || 'Error', 'error');
+            }
+        }
 
-            fetch(`/Mobile/MarkForLabel?id=${id}`, { method: 'POST' })
-                .then(res => res.json())
-                .then(data => {
-                    Swal.fire({ icon: 'success', title: 'Etiqueta programada', text: data.message, toast: true, position: 'top', showConfirmButton: false, timer: 2000 });
-                })
-                .catch(err => {
-                    Swal.fire({ icon: 'error', title: 'Error', text: err.message, toast: true, position: 'top', showConfirmButton: false, timer: 2000 });
-                });
+        async function applyExactStock() {
+            const id = document.getElementById('prodId').value;
+            const val = document.getElementById('inputExactStock').value;
+            if (!id || val === '') return;
+            const res = await fetch(`/Mobile/SetStock?id=${id}&branchId=${activeBranchId}&exactStock=${encodeURIComponent(val)}&operatorName=${encodeURIComponent(operatorName)}`, {
+                method: 'POST',
+                headers: getMobileHeaders()
+            });
+            const d = await res.json();
+            if (res.ok) {
+                document.getElementById('prodStock').innerText = Number(d.newStock).toFixed(2);
+                document.getElementById('inputExactStock').value = '';
+                toast(d.message);
+            } else {
+                toast(d.message || 'Error', 'error');
+            }
+        }
+
+        document.getElementById('btnUpdatePrice').addEventListener('click', async () => {
+            const id = document.getElementById('prodId').value;
+            const newPrice = document.getElementById('inputNewPrice').value;
+            const allBr = document.getElementById('chkAllBranchesPrice').checked;
+            if (!id || !newPrice) return;
+            const res = await fetch(`/Mobile/UpdatePrice?id=${id}&branchId=${activeBranchId}&newPrice=${encodeURIComponent(newPrice)}&allBranches=${allBr}&operatorName=${encodeURIComponent(operatorName)}`, {
+                method: 'POST',
+                headers: getMobileHeaders()
+            });
+            const d = await res.json();
+            if (res.ok) {
+                document.getElementById('prodPrice').innerText = '$' + Number(d.newPrice).toFixed(2);
+                document.getElementById('labelStatusBadge').style.display = 'inline-block';
+                toast(d.message);
+            } else {
+                toast(d.message || 'Error', 'error');
+            }
         });
+
+        document.getElementById('btnMarkForLabel').addEventListener('click', async () => {
+            const id = document.getElementById('prodId').value;
+            if (!id) return;
+            const res = await fetch(`/Mobile/MarkForLabel?id=${id}&branchId=${activeBranchId}`, {
+                method: 'POST',
+                headers: getMobileHeaders()
+            });
+            const d = await res.json();
+            if (res.ok) {
+                document.getElementById('labelStatusBadge').style.display = 'inline-block';
+                toast(d.message);
+            } else {
+                toast(d.message || 'Error', 'error');
+            }
+        });
+
+        // MODO INVENTARIO
+        function addToInventoryCount(data) {
+            if (!inventoryMap[data.id]) {
+                inventoryMap[data.id] = { id: data.id, name: data.name, systemStock: Number(data.stock), counted: 1 };
+            } else {
+                inventoryMap[data.id].counted = Number((inventoryMap[data.id].counted + 1).toFixed(3));
+            }
+            toast(`${data.name.substring(0, 22)}: ${inventoryMap[data.id].counted}`);
+            renderInventoryList();
+        }
+
+        function renderInventoryList() {
+            const entries = Object.values(inventoryMap);
+            const badge = document.getElementById('invCountBadge');
+            badge.style.display = entries.length ? 'inline-block' : 'none';
+            badge.innerText = entries.length;
+
+            const box = document.getElementById('inventoryList');
+            const applyBtn = document.getElementById('btnApplyInventory');
+            if (!entries.length) {
+                box.innerHTML = 'Escaneá o buscá productos para comenzar el inventario...';
+                applyBtn.style.display = 'none';
+                return;
+            }
+            applyBtn.style.display = 'inline-flex';
+            box.innerHTML = entries.map(e => {
+                const diff = Number((e.counted - e.systemStock).toFixed(2));
+                const diffCls = diff === 0 ? 'badge-ok' : (diff > 0 ? 'badge-info' : 'badge-err');
+                return `
+                    <div class="inv-row">
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:700; color:#f8fafc; font-size:0.86rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${e.name}</div>
+                            <div style="font-size:0.74rem; color:#94a3b8;">
+                                Sist: ${e.systemStock.toFixed(2)} · <span class="badge ${diffCls}">${diff >= 0 ? '+' : ''}${diff}</span>
+                            </div>
+                        </div>
+                        <input type="number" step="0.01" value="${e.counted}" class="pda-input" style="width:76px; padding:0.4rem; text-align:right; font-weight:700;"
+                               onchange="inventoryMap[${e.id}].counted = parseFloat(this.value) || 0; renderInventoryList();" />
+                        <button type="button" class="btn btn-red btn-sm" onclick="delete inventoryMap[${e.id}]; renderInventoryList();">&times;</button>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function clearInventory() {
+            inventoryMap = {};
+            renderInventoryList();
+        }
+
+        async function applyInventoryBatch() {
+            const items = Object.values(inventoryMap).map(e => ({ productId: e.id, countedQty: e.counted }));
+            if (!items.length) return;
+            const conf = await Swal.fire({
+                title: '¿Aplicar inventario?',
+                text: `Se ajustarán las diferencias detectadas entre ${items.length} producto(s) en la sucursal activa.`,
+                icon: 'question',
+                showCancelButton: true,
+                confirmButtonText: 'Sí, aplicar'
+            });
+            if (!conf.isConfirmed) return;
+
+            const res = await fetch('/Mobile/ApplyInventoryBatch', {
+                method: 'POST',
+                headers: getMobileHeaders({ 'Content-Type': 'application/json' }),
+                body: JSON.stringify({ branchId: activeBranchId, operatorName, items })
+            });
+            const d = await res.json();
+            if (res.ok && d.success) {
+                Swal.fire('¡Listo!', d.message, 'success');
+                clearInventory();
+            } else {
+                Swal.fire('Error', d.message || 'No se pudo aplicar', 'error');
+            }
+        }
+
+        // MODO ETIQUETAS EN RÁFAGA
+        async function sendRapidLabel(data) {
+            const res = await fetch(`/Mobile/MarkForLabel?id=${data.id}&branchId=${activeBranchId}`, {
+                method: 'POST',
+                headers: getMobileHeaders()
+            });
+            if (res.ok) {
+                if (!rapidLabels.some(x => x.id === data.id)) {
+                    rapidLabels.unshift({ id: data.id, name: data.name, price: data.price });
+                }
+                const badge = document.getElementById('lblCountBadge');
+                badge.style.display = 'inline-block';
+                badge.innerText = rapidLabels.length;
+                document.getElementById('rapidLabelList').innerHTML = rapidLabels.map(x =>
+                    `<div class="inv-row"><span style="color:#f8fafc; font-weight:600;">${x.name}</span><span class="badge badge-ok">$${Number(x.price).toFixed(2)}</span></div>`
+                ).join('');
+                toast(`Etiqueta agregada: ${data.name.substring(0, 20)}`);
+            }
+        }
+
+        loadBranches();
     </script>
+}
 </body>
 </html>

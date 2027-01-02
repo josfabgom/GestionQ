@@ -187,56 +187,77 @@
 
                 const res = await fetch('/api/tunnel/url');
                 const data = await res.json();
-                
-                let targetUrl = window.location.protocol + '//' + window.location.hostname + ':' + window.location.port + '/Mobile/Scanner';
-                let isSecure = false;
-
-                if (data.status === 'ready' && data.url) {
-                    targetUrl = data.url + '/Mobile/Scanner';
-                    isSecure = true;
-                }
-
-                Swal.fire({
-                    title: 'Conectar Escáner Móvil',
-                    html: `
-                        <p style="margin-bottom: 15px;">Escanea este código con la cámara de tu celular para abrir el escáner:</p>
-                        <div id="qrcode" style="display:flex; justify-content:center; margin: 20px 0; background: white; padding: 15px; border-radius: 8px; width: fit-content; margin-left: auto; margin-right: auto;"></div>
-                        <p style="font-size: 0.9em; color: var(--text-muted);">O ingresa manualmente desde tu celular a:<br><b style="color: ${isSecure ? '#10b981' : '#f59e0b'};">${targetUrl}</b></p>
-                        ${!isSecure ? '<p style="color: #ef4444; font-size: 0.8em; margin-top: 10px;">⚠️ No se pudo obtener el túnel seguro. Usando IP local (puede fallar la cámara).</p>' : ''}
-                        <p style="font-size: 0.85em; color: #10b981; margin-top:20px; text-align: left; background: rgba(16, 185, 129, 0.1); padding: 10px; border-radius: 8px;">
-                            <i class="fa-solid fa-lightbulb"></i> <b>Tip:</b> Una vez que se abra en tu celular, busca la opción <b>"Agregar a la pantalla principal"</b> en tu navegador web. Esto instalará el escáner como si fuera una App nativa en tu teléfono.
-                        </p>
-                    `,
-                    showConfirmButton: true,
-                    confirmButtonText: 'Cerrar',
-                    confirmButtonColor: '#3b82f6',
-                    didOpen: () => {
-                        if (typeof QRCode === 'undefined') {
-                            const script = document.createElement('script');
-                            script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
-                            script.onload = () => {
-                                new QRCode(document.getElementById("qrcode"), {
-                                    text: targetUrl,
-                                    width: 200,
-                                    height: 200,
-                                    colorDark : "#000000",
-                                    colorLight : "#ffffff",
-                                    correctLevel : QRCode.CorrectLevel.H
-                                });
-                            };
-                            document.head.appendChild(script);
-                        } else {
-                            new QRCode(document.getElementById("qrcode"), {
-                                text: targetUrl,
-                                width: 200,
-                                height: 200
-                            });
-                        }
-                    }
-                });
-
+                renderScannerQrModal(data);
             } catch (err) {
                 Swal.fire('Error', 'No se pudo generar el túnel: ' + err.message, 'error');
+            }
+        }
+
+        function renderScannerQrModal(data) {
+            const token = data.token || '';
+            let baseUrl = window.location.protocol + '//' + window.location.hostname + (window.location.port ? ':' + window.location.port : '');
+            let isSecure = false;
+
+            if (data.status === 'ready' && data.url) {
+                baseUrl = data.url;
+                isSecure = true;
+            }
+            const targetUrl = `${baseUrl}/Mobile/Scanner?token=${encodeURIComponent(token)}`;
+
+            Swal.fire({
+                title: 'Conectar Escáner Móvil (Seguro)',
+                html: `
+                    <p style="margin-bottom: 12px;">Escaneá este código QR con tu celular para vincularlo con acceso protegido:</p>
+                    <div id="qrcode" style="display:flex; justify-content:center; margin: 16px auto; background: white; padding: 14px; border-radius: 10px; width: fit-content;"></div>
+                    <div style="background: rgba(99,102,241,0.12); border: 1px solid rgba(99,102,241,0.35); border-radius: 8px; padding: 10px; margin: 10px 0;">
+                        <div style="font-size: 0.78rem; color: var(--text-muted);">Código de vinculación manual:</div>
+                        <div style="font-size: 1.35rem; font-weight: 800; letter-spacing: 0.16em; font-family: monospace; color: #818cf8;">${token}</div>
+                    </div>
+                    <p style="font-size: 0.82em; color: var(--text-muted); word-break: break-all;">URL: <b style="color: ${isSecure ? '#10b981' : '#f59e0b'};">${targetUrl}</b></p>
+                    ${!isSecure ? '<p style="color: #ef4444; font-size: 0.78em; margin-top: 6px;">⚠️ Túnel HTTPS no activo. Usando IP local (la cámara móvil requiere HTTPS).</p>' : ''}
+                    <div style="margin-top: 12px;">
+                        <button type="button" onclick="regenerateMobileToken()" class="btn-secondary btn-sm" style="font-size:0.78rem;">
+                            <i class="fa-solid fa-rotate"></i> Regenerar Código (Revocar celulares anteriores)
+                        </button>
+                    </div>
+                `,
+                showConfirmButton: true,
+                confirmButtonText: 'Cerrar',
+                confirmButtonColor: '#3b82f6',
+                didOpen: () => {
+                    const draw = () => {
+                        const el = document.getElementById('qrcode');
+                        if (!el) return;
+                        el.innerHTML = '';
+                        new QRCode(el, {
+                            text: targetUrl,
+                            width: 210,
+                            height: 210,
+                            colorDark: '#000000',
+                            colorLight: '#ffffff',
+                            correctLevel: QRCode.CorrectLevel.M
+                        });
+                    };
+                    if (typeof QRCode === 'undefined') {
+                        const script = document.createElement('script');
+                        script.src = 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js';
+                        script.onload = draw;
+                        document.head.appendChild(script);
+                    } else {
+                        draw();
+                    }
+                }
+            });
+        }
+
+        async function regenerateMobileToken() {
+            try {
+                const res = await fetch('/api/tunnel/regenerate-token', { method: 'POST' });
+                if (!res.ok) throw new Error('No se pudo regenerar');
+                const data = await res.json();
+                renderScannerQrModal(data);
+            } catch (e) {
+                Swal.fire('Error', e.message, 'error');
             }
         }
     </script>
